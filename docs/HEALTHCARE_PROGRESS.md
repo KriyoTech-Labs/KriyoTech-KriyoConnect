@@ -20,11 +20,26 @@ Full insurance claim administration, medical assets, clinical and workforce work
 
 ## Phase 2 started
 
-[Insurance Claims Intelligence](HEALTHCARE_INSURANCE_CLAIMS.md) adds payer and TPA setup, coverage verification, claim validation, external submission and rejection history, resubmission, ERP-backed settlement approval, and insurer aging. PostgreSQL applied both claims migrations. The 25 targeted backend tests, 20 navigation tests and three Chromium scenarios passed. The claims browser scenario used the live Django API and separate finance identities. Whole-repository TypeScript checking still reports a type error in the CRM AI Agent page. The Healthcare-scoped check passed.
+[Insurance Claims Intelligence](HEALTHCARE_INSURANCE_CLAIMS.md) adds payer and TPA setup, coverage verification, claim validation, external submission and rejection history, resubmission, ERP-backed settlement approval, and insurer aging. PostgreSQL applied both claims migrations. The earlier verification recorded 25 targeted backend tests, 20 navigation tests and Chromium scenarios; the current frontend healthcare-scoped type check and 14 targeted navigation/access tests pass.
+
+## Medical Asset Intelligence MVP
+
+The next Phase 2 slice adds tenant-and-branch-scoped medical asset registration and maintenance work orders:
+
+- Equipment registry with department, category, manufacturer, model, serial number, asset tag, location, purchase value, warranty, AMC and schedule dates
+- Version-checked, audited preventive maintenance, breakdown repair and calibration work-order lifecycle
+- Scoped overdue/upcoming maintenance, calibration, warranty and AMC alerts
+- Completed maintenance expenditure and open-work-order dashboard totals
+- Role and department-scoped create/read behavior with audit events
+- Healthcare navigation and a connected Next.js equipment register
+- Focused synthetic-asset and cross-tenant tests added to the healthcare suite
+
+This MVP is advisory and does not replace manufacturer-required maintenance or clinical safety procedures.
 
 ## Verification
 
 - The Phase 1 migrations and the follow-up schema migration applied on isolated PostgreSQL. Django's system and migration consistency checks passed.
+- All 9 Healthcare backend regression tests passed on PostgreSQL, including asset lifecycle/version conflicts, audit events, alerts and cross-tenant isolation.
 - All 23 targeted PostgreSQL tests passed. They cover advanced evidence, branch and department isolation, atomic import rejection, report exports, current-access checks for scheduled snapshots, and the prior review, procurement and inventory workflows.
 - Frontend type checking, 19 navigation tests and both Chromium Healthcare scenarios passed. Chromium uses fixture responses for browser interactions. Database-backed API tests verify the backend independently.
 - A representative multi-page supplier PDF was rendered and checked for readable columns, wrapping and repeated headers.

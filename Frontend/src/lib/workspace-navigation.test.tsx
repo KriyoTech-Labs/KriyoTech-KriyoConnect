@@ -31,6 +31,44 @@ const owner: NavigationAccess = {
 };
 
 describe("workspace navigation catalog", () => {
+  it("renders Healthcare as a separate sidebar section", () => {
+    const healthcare = workspaceNavigation({
+      ...owner,
+      entitlements: {
+        features: {
+          ...owner.entitlements.features,
+          healthcare: { enabled: true },
+          healthcare_claims: { enabled: true },
+        },
+      },
+    });
+    const healthcareSection = healthcare.groups.find(
+      (group) => group.title === "Healthcare",
+    );
+    expect(healthcareSection?.items[0].label).toBe("KriyoHealth");
+    expect(healthcareSection?.items[0].children?.map((item) => item.label)).toContain(
+      "Insurance & Claims",
+    );
+  });
+  it("renders KriyoHR as a separate section while keeping compliance navigation separate", () => {
+    const navigation = workspaceNavigation({
+      ...owner,
+      entitlements: {
+        features: {
+          ...owner.entitlements.features,
+          employee_management: { enabled: true },
+          hr_reports: { enabled: true },
+          attendance_tracking: { enabled: true },
+        },
+      },
+    });
+    const hrSection = navigation.groups.find((group) => group.title === "People & HR");
+    const complianceSection = navigation.groups.find((group) => group.title === "Compliance & Documents");
+    expect(hrSection?.items[0].label).toBe("KriyoHR");
+    expect(hrSection?.items[0].children?.map((item) => item.href)).toContain("/hr/attendance");
+    expect(complianceSection?.items.some((item) => item.href === "/compliance")).toBe(true);
+    expect(complianceSection?.items.some((item) => item.href === "/hr/dashboard")).toBe(false);
+  });
   it("hides disabled products independently and keeps their shared invoice page until both are disabled", () => {
     const entitlements: NavigationAccess["entitlements"] = {
       ...owner.entitlements,

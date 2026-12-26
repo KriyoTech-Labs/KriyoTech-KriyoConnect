@@ -1,20 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { WorkspaceAccessContext } from "@/components/workspace-access-context";
 import { Avatar, Box, Chip, Pagination, Stack } from "@mui/material";
 import { Edit, ExternalLink, Mail, Phone, Plus, Trash2, UsersRound } from "lucide-react";
 import {
-  UiAlert, UiButton, UiH1, UiInput, UiSelect, UiTable, UiTableBody,
+  UiAlert, UiButton, UiH1, UiInput, UiTable, UiTableBody,
   UiTableHead, UiTableRow, UiTd, UiText, UiTh,
 } from "@/components/product-ui";
-import { companiesApi, contactsApi, type Company, type Contact, type ContactCreate } from "@/lib/crm-api";
+import { contactsApi, type Contact, type ContactCreate } from "@/lib/crm-api";
 import { format } from "date-fns";
 import { ContactDialog } from "./contact-dialog";
+import { CompanyPicker, type CompanyOption } from "../components/CompanyPicker";
 
 export default function ContactsPage() {
+  const access = useContext(WorkspaceAccessContext);
+  const writable = Boolean(access && access.workspace_writable !== false && access.role !== "AUDITOR");
   const [contacts, setContacts] = useState<Contact[]>([]);
-  const [companies, setCompanies] = useState<Company[]>([]);
+  const [companyFilter, setCompanyFilter] = useState<CompanyOption | null>(null);
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -45,30 +49,18 @@ export default function ContactsPage() {
     }
   }, [filters]);
 
-  const fetchCompanies = useCallback(async () => {
-    try {
-      const res = await companiesApi.list({ page_size: 100 });
-      setCompanies(res.results);
-    } catch (e) {
-      console.error('Failed to load companies:', e);
-    }
-  }, []);
-
   useEffect(() => {
     fetchContacts();
   }, [fetchContacts]);
 
   useEffect(() => {
-    fetchCompanies();
-  }, [fetchCompanies]);
-
-  useEffect(() => {
+    if (!writable) return;
     const url = new URL(window.location.href);
     if (url.searchParams.get("new") !== "1") return;
     setShowCreateForm(true);
     url.searchParams.delete("new");
     window.history.replaceState(window.history.state, "", url);
-  }, []);
+  }, [writable]);
 
   const handleFilterChange = (key: string, value: string) => {
     setFilters(prev => ({ ...prev, [key]: value, page: 1 }));
@@ -117,10 +109,10 @@ export default function ContactsPage() {
             <UiText color="text.secondary">Find people and manage their company relationships.</UiText>
           </Box>
         </Stack>
-        <UiButton variant="contained" startIcon={<Plus size={16} />}
+        {writable && <UiButton variant="contained" startIcon={<Plus size={16} />}
           onClick={() => { setEditingContact(null); setShowCreateForm(true); }}>
           Add Contact
-        </UiButton>
+        </UiButton>}
       </Box>
 
       {error && <UiAlert className="rose" sx={{ mb: 2 }}>{error}</UiAlert>}
@@ -145,11 +137,10 @@ export default function ContactsPage() {
             </Box>
             <Box>
               <label htmlFor="contact-directory-organization">Company</label>
-              <UiSelect id="contact-directory-organization" value={filters.company}
-                options={[{ value: "", label: "All companies" }, ...companies.map(({ id, name }) => ({ value: id, label: name }))]}
-                onChange={(event) => handleFilterChange("company", event.target.value)} />
+              <CompanyPicker id="contact-directory-organization" value={companyFilter} placeholder="All companies"
+                onChange={(company) => { setCompanyFilter(company); handleFilterChange("company", company?.id ?? ""); }} />
             </Box>
-            {hasFilters && <Box><UiButton variant="text" onClick={() => setFilters({ ...filters, search: "", company: "", page: 1 })}>Clear filters</UiButton></Box>}
+            {hasFilters && <Box><UiButton variant="text" onClick={() => { setCompanyFilter(null); setFilters({ ...filters, search: "", company: "", page: 1 }); }}>Clear filters</UiButton></Box>}
           </Box>
         </Box>
 
@@ -171,13 +162,13 @@ export default function ContactsPage() {
           })}>
             <UiTableHead>
               <UiTableRow>
-                <UiTh>Contact</UiTh><UiTh>Company</UiTh><UiTh>Contact channels</UiTh><UiTh>Last contacted</UiTh><UiTh>Actions</UiTh>
+                <UiTh>Contact</UiTh><UiTh>Company</UiTh><UiTh>Contact channels</UiTh><UiTh>Last contacted</UiTh>{writable && <UiTh>Actions</UiTh>}
               </UiTableRow>
             </UiTableHead>
             <UiTableBody>
               {contacts.length === 0 ? (
                 <UiTableRow>
-                  <UiTd colSpan={5} sx={{ textAlign: "center", py: 4 }}>
+                  <UiTd colSpan={writable ? 5 : 4} sx={{ textAlign: "center", py: 4 }}>
                     <UiText color="text.secondary">{loading ? "Loading contacts…" : error ? "Contacts could not be loaded." : hasFilters ? "No contacts match these filters." : "No contacts yet."}</UiText>
                   </UiTd>
                 </UiTableRow>
@@ -217,14 +208,14 @@ export default function ContactsPage() {
                     <UiTd data-label="Last contacted" sx={{ whiteSpace: "nowrap" }}>
                       {contact.last_contacted_at ? format(new Date(contact.last_contacted_at), "MMM d, yyyy") : "—"}
                     </UiTd>
-                    <UiTd>
+                    {writable && <UiTd>
                       <Stack direction="row" spacing={0.5}>
                         <UiButton size="small" variant="text" startIcon={<Edit size={14} />} aria-label={`Edit ${name}`}
                           onClick={() => { setEditingContact(contact); setShowCreateForm(true); }}>Edit</UiButton>
                         <UiButton size="small" variant="text" color="error" startIcon={<Trash2 size={14} />} aria-label={`Delete ${name}`}
                           onClick={() => void handleDelete(contact)}>Delete</UiButton>
                       </Stack>
-                    </UiTd>
+                    </UiTd>}
                   </UiTableRow>
                 );
               })}
@@ -237,8 +228,8 @@ export default function ContactsPage() {
           </Box>
         )}
       </Box>
-      {showCreateForm && (
-        <ContactDialog key={editingContact?.id ?? "new"} contact={editingContact} companies={companies}
+      {writable && showCreateForm && (
+        <ContactDialog key={editingContact?.id ?? "new"} contact={editingContact}
           onSave={editingContact ? handleUpdate : handleCreate}
           onClose={() => { setShowCreateForm(false); setEditingContact(null); }} />
       )}

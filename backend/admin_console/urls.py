@@ -9,6 +9,12 @@ from .company_checkout import CompanyCheckout, CompanyCheckoutVerify
 from .views import FeaturePricing
 from .product_access_views import ProductAccessView
 from .kriyohr_products import KriyoHRPricingAdmin, KriyoHRTrialGrant
+from .standalone_products import (
+    StandaloneProductDashboard,
+    StandaloneProductPayments,
+    StandaloneProductPricingAdmin,
+    StandaloneProductTrialGrant,
+)
 from .staff_views import AdminStaffList, RevokeAdminSessions, AdminStaffUpdate
 from .company_operations import CompanyMemberAccess, CompanyOwnershipTransfer, CompanyMemberRecovery
 from .attention import AdminAttention
@@ -50,6 +56,13 @@ from .views_whitelabel import (
 urlpatterns = [
     path('products/kriyohr/pricing', KriyoHRPricingAdmin.as_view()),
     path('companies/<uuid:tenant_id>/products/kriyohr/trial', KriyoHRTrialGrant.as_view()),
+    path("products/<slug:product>/pricing", StandaloneProductPricingAdmin.as_view()),
+    path("companies/<uuid:tenant_id>/products/<slug:product>/trial", StandaloneProductTrialGrant.as_view()),
+    path("analytics/products/<slug:product>/dashboard", StandaloneProductDashboard.as_view()),
+    path(
+        "analytics/products/<slug:product>/subscriptions/<uuid:subscription_id>/payments",
+        StandaloneProductPayments.as_view(),
+    ),
     path("operations/system-health", SystemHealth.as_view()),
     path("operations/system-health/incidents", SystemHealthHistory.as_view()),
     path("operations/features-health", FeaturesHealth.as_view()),

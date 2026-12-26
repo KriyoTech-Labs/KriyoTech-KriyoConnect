@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { env } from "node:process";
 import { expect, ownerEmail, password, test } from "./fixtures";
 
 type Identity = { id: string; token: string };
@@ -8,7 +9,7 @@ type Seed = {
 };
 
 test("validates and submits a claim, then reconciles a partial ERP receipt and checks aging", async ({ api, page }) => {
-  const seedFile = process.env.HEALTHCARE_INSURANCE_E2E;
+  const seedFile = env.HEALTHCARE_INSURANCE_E2E;
   const live = seedFile ? JSON.parse(readFileSync(seedFile, "utf8")) as Seed : undefined;
   const seed = live ?? {
     base: "", workspace: "synthetic-health", branch: "db18f28a-5776-44ee-8e90-fbf1132210ba",

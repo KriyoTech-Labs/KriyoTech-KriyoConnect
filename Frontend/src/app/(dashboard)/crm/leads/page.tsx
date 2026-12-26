@@ -4,7 +4,7 @@ import { useCallback, useContext, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Download, Plus, UsersRound } from "lucide-react";
-import { Alert, Avatar, Box, Button, Checkbox, Dialog, DialogContent, DialogTitle, FormControlLabel, Stack, TablePagination, TextField, Typography } from "@mui/material";
+import { Alert, Avatar, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Stack, TablePagination, TextField, Typography } from "@mui/material";
 import { UiH1, UiInput, UiSelect, UiText } from "@/components/product-ui";
 import { LeadTable } from "../components/LeadTable";
 import { LeadForm } from "../components/LeadForm";
@@ -51,6 +51,7 @@ export default function LeadsPage() {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkActionLoading, setBulkActionLoading] = useState(false);
+  const [savingLead, setSavingLead] = useState(false);
   const [board, setBoard] = useState(false);
   const [hiddenColumns, setHiddenColumns] = useState<string[]>([]);
   const [savedViews, setSavedViews] = useState<SavedView[]>([]);
@@ -120,18 +121,20 @@ export default function LeadsPage() {
     setSelectedIds([]);
     setFilters((previous) => ({ ...previous, page_size: pageSize, page: 1 }));
   };
-  const handleCreate = async (data: LeadCreate | LeadUpdate) => {
-    await leadsApi.create({ ...data, first_name: data.first_name?.trim() || "" });
-    setShowCreateForm(false);
-    await fetchLeads();
-  };
-  const handleUpdate = async (data: LeadUpdate) => {
-    if (!editingLead) return;
-    await leadsApi.update(editingLead.id, data);
-    setEditingLead(null);
-    setShowCreateForm(false);
-    await fetchLeads();
-  };
+  async function saveLead(data: LeadCreate | LeadUpdate) {
+    if (savingLead || !writable) return;
+    const payload = { ...data, first_name: data.first_name?.trim() || "" };
+    setSavingLead(true);
+    try {
+      if (editingLead) await leadsApi.update(editingLead.id, payload);
+      else await leadsApi.create(payload);
+      setShowCreateForm(false);
+      setEditingLead(null);
+      void fetchLeads();
+    } finally {
+      setSavingLead(false);
+    }
+  }
   const handleDelete = async (lead: Lead) => {
     if (!window.confirm(`Archive ${lead.first_name} ${lead.last_name}?`)) return;
     try {
@@ -167,7 +170,11 @@ export default function LeadsPage() {
       setBulkActionLoading(false);
     }
   };
-  const handleImport = (file: File) => leadsApi.import(file);
+  async function handleImport(file: File) {
+    const result = await leadsApi.import(file);
+    if (result.created > 0) void fetchLeads();
+    return result;
+  }
   const handleExport = () => leadsApi.export(filters);
   async function reviewDuplicates() {
     setDuplicateReview("loading");
@@ -355,14 +362,16 @@ export default function LeadsPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={showImportExport} onClose={() => setShowImportExport(false)} maxWidth="md" fullWidth>
-        <DialogTitle>Import or export leads</DialogTitle>
-        <DialogContent dividers><LeadImportExport onImport={handleImport} onExport={handleExport} loading={loading} /></DialogContent>
+      <Dialog open={writable && showImportExport} onClose={() => setShowImportExport(false)} maxWidth="md" fullWidth aria-labelledby="lead-transfer-title"
+        slotProps={{ paper: { sx: { m: { xs: 1.5, sm: 3 }, width: { xs: "calc(100% - 24px)", sm: "100%" }, maxHeight: "calc(100dvh - 32px)" } } }}>
+        <DialogTitle id="lead-transfer-title">Import or export leads</DialogTitle>
+        <DialogContent dividers sx={{ px: { xs: 2, sm: 3 } }}><LeadImportExport onImport={handleImport} onExport={handleExport} loading={loading} /></DialogContent>
+        <DialogActions><Button onClick={() => setShowImportExport(false)}>Close</Button></DialogActions>
       </Dialog>
 
       <Dialog
-        open={showCreateForm || Boolean(editingLead)}
-        onClose={() => { if (!bulkActionLoading) { setShowCreateForm(false); setEditingLead(null); } }}
+        open={writable && (showCreateForm || Boolean(editingLead))}
+        onClose={() => { if (!savingLead) { setShowCreateForm(false); setEditingLead(null); } }}
         aria-labelledby="lead-form-title"
         maxWidth="md"
         fullWidth
@@ -374,7 +383,7 @@ export default function LeadsPage() {
             industry: editingLead.industry, business_type: editingLead.business_type, city: editingLead.city,
             state: editingLead.state, country: editingLead.country, source: editingLead.source, status: editingLead.status,
             estimated_value: editingLead.estimated_value, notes: editingLead.notes,
-          } : undefined} onSubmit={editingLead ? handleUpdate : handleCreate} onCancel={() => { setShowCreateForm(false); setEditingLead(null); }} loading={bulkActionLoading} mode={editingLead ? "edit" : "create"} />
+          } : undefined} onSubmit={saveLead} onCancel={() => { setShowCreateForm(false); setEditingLead(null); }} loading={savingLead} mode={editingLead ? "edit" : "create"} />
       </Dialog>
     </Box>
   );

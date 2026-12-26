@@ -10,13 +10,14 @@ from rest_framework.test import APIClient
 
 from accounts.models import BranchMembership, Membership, User
 from admin_console.models import Feature, TenantFeatureOverride
+from audit.models import AuditLog
 from invoices.models import Invoice
 from inventory.models import StockBalance, StockItem, StockLocation, WarehouseLot, WarehouseWork
 from rule_reconciliation.models import RuleResult
 from rule_reconciliation.tests_universal import make_invoice, make_po_and_grn, make_vendor
 from tenants.models import Branch, Tenant
 
-from .models import HealthcareInvoice, ReportSchedule, RevenueException, ServiceEvent
+from .models import AssetWorkOrder, HealthcareInvoice, MedicalAsset, ReportSchedule, RevenueException, ServiceEvent
 from .revenue import EXTENDED_FIELDS, IMPORT_FIELDS
 from .tasks import generate_due_reports
 
@@ -310,4 +311,84 @@ def test_fefo_picks_earliest_safe_stock_and_reports_shortage(workspace):
     assert dict(work.lines.values_list("batch", "quantity")) == {"EARLY": 2, "LATER": 1}
     assert WarehouseLot.objects.get(balance=balance, batch="EXPIRED").quantity == 4
     assert WarehouseLot.objects.get(balance=held, batch="HELD").quantity == 4
+
+
+def test_medical_asset_register_scope_and_work_order(workspace):
+    tenant, branch, owner, user = workspace
+    today = timezone.localdate()
+    body = {
+        "department": "radiology",
+        "name": "Synthetic MRI",
+        "category": "MRI",
+        "manufacturer": "Synthetic manufacturer",
+        "model": "QA-1",
+        "serial_number": "SN-QA-001",
+        "asset_tag": "TAG-QA-001",
+        "location": "MRI Suite",
+        "purchase_value": "125000.00",
+        "next_maintenance": (today - timedelta(days=1)).isoformat(),
+        "next_calibration": (today + timedelta(days=30)).isoformat(),
+        "warranty_end": (today + timedelta(days=7)).isoformat(),
+        "amc_end": (today + timedelta(days=30)).isoformat(),
+        "status": "ACTIVE",
+        "telemetry_enabled": False,
+    }
+    response = owner.post(URL + "assets", body, format="json")
+    assert response.status_code == 201, response.data
+    asset_id = response.data["id"]
+    assert owner.get(URL + "assets").data["count"] == 1
+    overview = owner.get(URL + "assets/overview").data
+    assert overview["assets"] == 1
+    assert overview["overdue_schedules"] == 1
+
+    alerts = owner.get(URL + "assets/alerts?days=30").data["results"]
+    assert {(row["kind"], row["status"]) for row in alerts} == {
+        ("MAINTENANCE", "OVERDUE"),
+        ("CALIBRATION", "UPCOMING"),
+        ("WARRANTY", "UPCOMING"),
+        ("AMC", "UPCOMING"),
+    }
+    short_window = owner.get(URL + "assets/alerts?days=6").data["results"]
+    assert [row["kind"] for row in short_window] == ["MAINTENANCE"]
+
+    work = owner.post(URL + "assets/work-orders", {
+        "asset": asset_id,
+        "kind": "PREVENTIVE",
+        "scheduled_date": today.isoformat(),
+        "notes": "Synthetic preventive maintenance",
+    }, format="json")
+    assert work.status_code == 201, work.data
+    assert work.data["status"] == "OPEN"
+    assert work.data["version"] == 1
+    assert owner.get(URL + "assets/work-orders").data["count"] == 1
+    work_url = URL + f"assets/work-orders/{work.data['id']}"
+
+    started = owner.patch(work_url, {"version": 1, "status": "IN_PROGRESS"}, format="json")
+    assert started.status_code == 200, started.data
+    assert (started.data["status"], started.data["version"]) == ("IN_PROGRESS", 2)
+    assert owner.patch(work_url, {"version": 1, "status": "COMPLETED",
+                                  "completed_date": today.isoformat(), "expenditure": "125.50"},
+                       format="json").status_code == 400
+    completed = owner.patch(work_url, {"version": 2, "status": "COMPLETED",
+                                       "completed_date": today.isoformat(), "expenditure": "125.50"},
+                            format="json")
+    assert completed.status_code == 200, completed.data
+    assert (completed.data["status"], completed.data["version"], completed.data["expenditure"]) == (
+        "COMPLETED", 3, "125.50",
+    )
+    assert owner.patch(work_url, {"version": 3, "status": "CANCELLED"}, format="json").status_code == 400
+    work_order_audits = AuditLog.objects.filter(object_type="asset_work_order")
+    assert work_order_audits.filter(action="healthcare.asset_work_order.created").count() == 1
+    assert work_order_audits.filter(action="healthcare.asset_work_order.status_changed").count() == 2
+    overview = owner.get(URL + "assets/overview").data
+    assert overview["open_work_orders"] == 0
+    assert overview["maintenance_expenditure"] == "125.50"
+
+    other = Tenant.objects.create(name="Other asset tenant", workspace_key="other-assets")
+    other_owner, _ = client_for(other, "OWNER")
+    grant(other, "healthcare")
+    assert other_owner.put(URL + f"assets/{asset_id}", {}, format="json").status_code == 404
+    assert other_owner.get(URL + "assets/overview").data["assets"] == 0
+    assert other_owner.patch(work_url, {"version": 3, "status": "CANCELLED"},
+                             format="json").status_code == 404
 

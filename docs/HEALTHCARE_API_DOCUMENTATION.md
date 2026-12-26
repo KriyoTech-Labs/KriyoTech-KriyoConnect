@@ -23,6 +23,14 @@ Base URL is `/api/v1/healthcare/`. Use the workspace session or bearer token wit
 | GET reports | Available report types. Pass `report` to load a filtered table and `export=csv` or `export=pdf` to download it. |
 | GET, POST report-schedules | List personal schedules or create one using `report` and `interval_days` (1, 7 or 30). |
 | GET, DELETE report-schedules/{id} | Read or download the latest authorized snapshot, or remove the schedule. |
+| GET, POST assets | List or register scoped medical equipment |
+| PUT assets/{uuid} | Update an authorized scoped equipment record |
+| GET assets/overview | Asset counts, overdue schedules and open work-order expenditure |
+| GET, POST assets/work-orders | List or open preventive, corrective or calibration work orders |
+| PATCH assets/work-orders/{uuid} | Start, complete, or cancel a work order using its current version. Completion requires a completion date and expenditure. |
+| GET assets/alerts | Paginated, branch/department-scoped maintenance, calibration, warranty, and AMC alerts. `days` accepts 1–365 and defaults to 30. |
+
+Work orders start in `OPEN` and can move to `IN_PROGRESS` or `CANCELLED`; in-progress work can be completed or cancelled. Completed and cancelled work orders are terminal. Each transition requires the latest version and writes an immutable audit event. Asset alerts include overdue and due-today schedules, upcoming deadlines within the selected window, and expired warranty or AMC dates.
 
 The import accepts the original template and the current extended template. The extended columns provide an opaque charge group and posted billing line ID, contracted tariff reference and total, claim reference and expected/posted amounts with a final-settlement flag, refund reference and authorized/posted amounts, and receipt reference and reconciled total. Each evidence group is optional. Provide every required value within a supplied group.
 

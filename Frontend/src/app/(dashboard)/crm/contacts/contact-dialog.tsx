@@ -4,7 +4,8 @@ import { useId, useState, type FormEvent } from "react";
 import { Box, Checkbox, FormControlLabel, Dialog, DialogActions, DialogContent, DialogTitle, IconButton } from "@mui/material";
 import { UserRound, X } from "lucide-react";
 import { UiAlert, UiButton, UiForm, UiInput, UiSelect, UiTextarea } from "@/components/product-ui";
-import type { Company, Contact, ContactCreate } from "@/lib/crm-api";
+import type { Contact, ContactCreate } from "@/lib/crm-api";
+import { CompanyPicker, type CompanyOption } from "../components/CompanyPicker";
 
 const sectionStyle = {
   m: 0, minWidth: 0, px: { xs: 1.5, sm: 2 }, pb: 2, pt: 1,
@@ -29,24 +30,20 @@ const preferenceOptions = [
 ];
 const preferenceChannels = [["email", "Email preference"], ["phone", "Phone preference"], ["whatsapp", "WhatsApp preference"]] as const;
 
-export function ContactDialog({ contact, companies, onSave, onClose }: {
+export function ContactDialog({ contact, onSave, onClose }: {
   contact: Contact | null;
-  companies: Company[];
   onSave: (data: ContactCreate) => Promise<void>;
   onClose: () => void;
 }) {
   const formId = useId();
-  const [companyId, setCompanyId] = useState(contact?.company ?? "");
+  const [company, setCompany] = useState<CompanyOption | null>(contact?.company
+    ? { id: contact.company, name: contact.company_name || "Current company" } : null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const companyRequired = !contact || Boolean(contact.company);
   const extraPreferences = Object.fromEntries(Object.entries(contact?.contact_preferences ?? {}).filter(([key, value]) =>
     typeof value !== "boolean" || !preferenceChannels.some(([channel]) => key === channel),
   ));
-  const companyOptions = companies.map(({ id, name }) => ({ value: id, label: name }));
-  if (contact?.company && !companyOptions.some(({ value }) => value === contact.company)) {
-    companyOptions.push({ value: contact.company, label: contact.company_name || "Current company" });
-  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -55,7 +52,7 @@ export function ContactDialog({ contact, companies, onSave, onClose }: {
     const fields = new FormData(event.currentTarget);
     const value = (key: string) => String(fields.get(key) ?? "").trim();
     const firstName = value("first_name");
-    if (!firstName || (companyRequired && !companyId)) {
+    if (!firstName || (companyRequired && !company)) {
       setError(companyRequired ? "Enter a first name and select a company." : "Enter a first name.");
       return;
     }
@@ -75,7 +72,7 @@ export function ContactDialog({ contact, companies, onSave, onClose }: {
     setSaving(true);
     try {
       await onSave({
-        company: companyId || undefined, first_name: firstName, last_name: value("last_name"), title: value("title"),
+        company: company?.id, first_name: firstName, last_name: value("last_name"), title: value("title"),
         email: value("email"), phone: value("phone"), linkedin_url: value("linkedin_url"),
         decision_maker: fields.has("decision_maker"), is_primary: fields.has("is_primary"),
         contact_preferences: preferences,
@@ -134,9 +131,7 @@ export function ContactDialog({ contact, companies, onSave, onClose }: {
               </Box>
               <Box>
                 <label htmlFor={`${formId}-organization`}>Company{companyRequired && <span aria-hidden="true"> *</span>}</label>
-                <UiSelect id={`${formId}-organization`} name="organization" value={companyId} required={companyRequired}
-                  onChange={(event) => setCompanyId(event.target.value)}
-                  options={[{ value: "", label: "Select company" }, ...companyOptions]} />
+                <CompanyPicker id={`${formId}-organization`} value={company} onChange={setCompany} required={companyRequired} />
               </Box>
               <Box>
                 <label htmlFor={`${formId}-title-field`}>Job title</label>

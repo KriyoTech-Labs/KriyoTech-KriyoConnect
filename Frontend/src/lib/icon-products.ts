@@ -108,14 +108,19 @@ export const iconProducts = [
 
 export type IconProduct = (typeof iconProducts)[number];
 export type ProductSlug = IconProduct["slug"];
+type ProductAccessSource = "default" | "plan" | "company" | "product_subscription";
 export type ProductAccess = Partial<
   Record<
     ProductSlug,
-    { enabled: boolean; source: "default" | "plan" | "company" }
+    { enabled: boolean; source: ProductAccessSource }
   >
 > & {
   kriyohr?: { enabled: boolean; source: "product_subscription" };
-  kriyocrm?: { enabled: boolean; source: "default" | "plan" | "company" };
+  kriyocrm?: { enabled: boolean; source: ProductAccessSource };
+  healthcare?: {
+    enabled: boolean;
+    source: "product_subscription" | "feature entitlement";
+  };
 };
 
 export function productIconUrl(slug: IconProduct["slug"]) {

@@ -8,12 +8,13 @@ import { WorkspaceAccessContext } from "@/components/workspace-access-context";
 import { activeBranchId, apiFetch } from "@/lib/api";
 import { canOpenWorkspacePage } from "@/lib/navigation-access";
 
-export type Section = "overview" | "revenue" | "procurement" | "inventory" | "import" | "reports" | "settings";
+export type Section = "overview" | "revenue" | "procurement" | "inventory" | "assets" | "import" | "reports" | "settings";
 const titles: Record<Section, string> = {
   overview: "Healthcare overview",
   revenue: "Revenue and exceptions",
   procurement: "Healthcare procurement",
   inventory: "Inventory intelligence",
+  assets: "Medical assets",
   import: "Import service evidence",
   reports: "Healthcare reports",
   settings: "Department access",
@@ -82,6 +83,58 @@ type Overview = {
   procurement_trend?: { month: string; invoiced: string }[];
   alerts?: Exception[];
   activity?: { exception_id: string; status: string; created_at: string }[];
+};
+type MedicalAsset = {
+  id: string;
+  branch: string;
+  department: string;
+  name: string;
+  category: string;
+  manufacturer: string;
+  model: string;
+  serial_number: string;
+  asset_tag: string;
+  location: string;
+  purchase_value: string;
+  warranty_end: string | null;
+  amc_end: string | null;
+  next_maintenance: string | null;
+  next_calibration: string | null;
+  status: string;
+  due_maintenance: boolean;
+  due_calibration: boolean;
+};
+type AssetOverview = {
+  assets: number;
+  out_of_service: number;
+  overdue_schedules: number;
+  open_work_orders: number;
+  maintenance_expenditure: string;
+};
+type AssetAlert = {
+  id: string;
+  asset: string;
+  asset_name: string;
+  asset_tag: string;
+  department: string;
+  kind: string;
+  status: string;
+  due_date: string;
+  days_until_due: number;
+};
+type AssetWorkOrder = {
+  id: string;
+  version: number;
+  asset: string;
+  asset_name: string;
+  asset_tag: string;
+  kind: string;
+  status: string;
+  scheduled_date: string;
+  completed_date: string | null;
+  vendor_name: string;
+  reference: string;
+  expenditure: string;
 };
 
 export async function healthcare(path: string, init: RequestInit = {}) {
@@ -182,9 +235,10 @@ export function Load<T>({ state, children }: { state: { data?: T; error?: string
 
 function Metrics({ values, currency }: { values: Record<string, number | string>; currency: string }) {
   const formatter = new Intl.NumberFormat(undefined, { style: "currency", currency: /^[A-Z]{3}$/.test(currency) ? currency : "INR" });
+  const countNames = new Set(["assets", "out_of_service", "overdue_schedules", "open_work_orders", "expiring_count", "expired_count", "low_count"]);
   return <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{Object.entries(values).map(([key, value]) =>
     <UiCard key={key}><UiCardContent><p className="text-sm">{metricNames[key] ?? label(key)}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums">{key.endsWith("_count") ? value : formatter.format(Number(value))}</p>
+      <p className="mt-1 text-2xl font-semibold tabular-nums">{key.endsWith("_count") || countNames.has(key) ? value : formatter.format(Number(value))}</p>
     </UiCardContent></UiCard>)}</div>;
 }
 
@@ -218,6 +272,8 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
   const [pageNumber, setPageNumber] = useState(1);
   const [rulesPage, setRulesPage] = useState(1);
   const [days, setDays] = useState("30");
+  const [assetAlertDays, setAssetAlertDays] = useState("30");
+  const [assetAlertPage, setAssetAlertPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [selected, select] = useState("");
   const [site, setSite] = useState("");
@@ -252,6 +308,11 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
   const inventory = useData<Inventory>(allowed && section === "inventory" ? `inventory?${branchQuery}&days=${days}` : null, revision);
   const choices = useData<StockChoices>(allowed && branch && section === "inventory" && writable && options.data?.inventory_write
     ? requestPath("inventory/options") : null, revision);
+  const assetList = useData<Page<MedicalAsset>>(allowed && section === "assets" ? `assets?${branchQuery}` : null, revision);
+  const assetOverview = useData<AssetOverview>(allowed && section === "assets" ? `assets/overview?${branchQuery}` : null, revision);
+  const workOrders = useData<Page<AssetWorkOrder>>(allowed && section === "assets" ? `assets/work-orders?${branchQuery}` : null, revision);
+  const assetAlerts = useData<Page<AssetAlert>>(allowed && section === "assets"
+    ? `assets/alerts?${branchQuery}&days=${assetAlertDays}&page=${assetAlertPage}` : null, revision);
   const types = useData<ReportType[]>(allowed && section === "reports" ? "reports" : null, 0);
   const reportId = types.data?.some((row) => row.id === reportChoice) ? reportChoice : types.data?.[0]?.id;
   const reportPath = reportId ? `reports?${query}&report=${reportId}` : null;
@@ -277,7 +338,7 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
     }
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>, path: string, success: string, upload = false) {
+  async function submit(event: FormEvent<HTMLFormElement>, path: string, success: string, upload = false, method = "POST") {
     event.preventDefault();
     setBusy(true);
     setNotice("");
@@ -290,7 +351,7 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
         path = `procurement/${invoice}`;
       }
       const body = upload ? form : JSON.stringify(Object.fromEntries(form.entries()));
-      const response = await healthcare(requestPath(path), { method: "POST", body });
+      const response = await healthcare(requestPath(path), { method, body });
       const result = await response.json();
       setNotice(upload ? `Imported ${result.created} records. ${result.replayed} already present. ${result.exceptions} exceptions detected.` : success);
       setRevision((value) => value + 1);
@@ -370,9 +431,133 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
               ])} />
           </UiCardContent></UiCard>
         </div>}
-        <div className="flex flex-wrap gap-4">{(["revenue", "procurement", "inventory", "reports", "settings"] as const).map((name) =>
+        <div className="flex flex-wrap gap-4">{(["revenue", "procurement", "inventory", "assets", "reports", "settings"] as const).map((name) =>
           canOpenWorkspacePage(`/healthcare/${name}`, access) && <Link key={name} className="underline" href={`/healthcare/${name}`}>{titles[name]}</Link>)}</div>
       </>}</Load>}
+      {section === "assets" && <>
+        <Load state={assetOverview}>{(data) =>
+          <Metrics values={{
+            assets: data.assets,
+            out_of_service: data.out_of_service,
+            overdue_schedules: data.overdue_schedules,
+            open_work_orders: data.open_work_orders,
+            maintenance_expenditure: data.maintenance_expenditure,
+          }} currency={settings.currency} />
+        }</Load>
+        <UiCard><UiCardContent className={panel}>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <UiH2>Maintenance, calibration and contract alerts</UiH2>
+            <Field label="Look ahead"><UiSelect value={assetAlertDays} onChange={(event) => {
+              setAssetAlertDays(event.target.value);
+              setAssetAlertPage(1);
+            }}>{[30, 60, 90, 180].map((day) =>
+              <option key={day} value={day}>{day} days</option>)}</UiSelect></Field>
+          </div>
+          <Load state={assetAlerts}>{(data) => <>
+            <Table headings={["Asset", "Department", "Alert", "Due date", "Timing"]}
+              rows={data.results.map((row) => [
+                `${row.asset_name} · ${row.asset_tag}`,
+                row.department,
+                `${label(row.kind)} · ${label(row.status)}`,
+                row.due_date,
+                row.days_until_due < 0 ? `${Math.abs(row.days_until_due)} days overdue`
+                  : row.days_until_due === 0 ? "Today" : `In ${row.days_until_due} days`,
+              ])} />
+            <Pagination data={data} number={assetAlertPage} update={setAssetAlertPage} />
+          </>}</Load>
+        </UiCardContent></UiCard>
+        <UiCard><UiCardContent className={panel}>
+          <UiH2>Equipment register</UiH2>
+          <Load state={assetList}>{(data) => <Table headings={["Asset", "Department", "Serial / tag", "Location", "Status", "Maintenance"]}
+            rows={data.results.map((row) => [
+              `${row.name}${row.manufacturer ? ` · ${row.manufacturer}` : ""}`,
+              row.department,
+              `${row.serial_number} / ${row.asset_tag}`,
+              row.location || "—",
+              label(row.status),
+              row.due_maintenance || row.due_calibration
+                ? <span key={row.id} className="font-semibold">{row.due_maintenance ? "Maintenance due" : "Calibration due"}</span>
+                : row.next_maintenance || row.next_calibration
+                  ? [row.next_maintenance, row.next_calibration].filter(Boolean).join(" / ")
+                  : "No schedule",
+            ])} />}</Load>
+          {writable && branch && <form className={formLayout} onSubmit={(event) => submit(event, "assets", "Medical asset registered.")}>
+            <TextField name="department" title="Department code" required />
+            <TextField name="name" title="Equipment name" required />
+            <TextField name="category" title="Category" required />
+            <TextField name="manufacturer" title="Manufacturer" />
+            <TextField name="model" title="Model" />
+            <TextField name="serial_number" title="Serial number" required />
+            <TextField name="asset_tag" title="Asset tag" required />
+            <TextField name="location" title="Location" />
+            <TextField name="purchase_value" title="Purchase value" type="number" required />
+            <TextField name="warranty_end" title="Warranty end" type="date" />
+            <TextField name="amc_end" title="AMC end" type="date" />
+            <TextField name="next_maintenance" title="Next maintenance" type="date" />
+            <TextField name="next_calibration" title="Next calibration" type="date" />
+            <Field label="Status"><UiSelect name="status"><option value="ACTIVE">Active</option>
+              <option value="OUT_OF_SERVICE">Out of service</option><option value="RETIRED">Retired</option></UiSelect></Field>
+            <Field label="Telemetry"><UiSelect name="telemetry_enabled"><option value="false">Disabled</option>
+              <option value="true">Enabled</option></UiSelect></Field>
+            <UiButton type="submit" disabled={busy}>Register asset</UiButton>
+          </form>}
+          {!branch && <p>Select a branch to register equipment.</p>}
+        </UiCardContent></UiCard>
+        <UiCard><UiCardContent className={panel}>
+          <UiH2>Maintenance and calibration work orders</UiH2>
+          <Load state={workOrders}>{(data) => <Table headings={["Asset", "Type", "Status", "Scheduled", "Expenditure", "Reference"]}
+            rows={data.results.map((row) => [
+              `${row.asset_name} · ${row.asset_tag}`, label(row.kind), label(row.status), row.scheduled_date,
+              row.expenditure, row.reference || "—",
+            ])} />}</Load>
+          <Load state={workOrders}>{(data) => <div className="space-y-3">
+            {data.results.filter((row) => row.status === "OPEN" || row.status === "IN_PROGRESS").map((row) =>
+              <div key={row.id} className="flex flex-wrap items-center gap-3 border-b pb-3">
+                <span>{row.asset_name} · {row.asset_tag} · {label(row.status)}</span>
+                {writable && row.status === "OPEN" && <UiButton disabled={busy} onClick={() => {
+                  void change(requestPath(`assets/work-orders/${row.id}`), "PATCH", "Work order started.", {
+                    version: row.version, status: "IN_PROGRESS",
+                  });
+                }}>Start work</UiButton>}
+                {writable && <UiButton disabled={busy} onClick={() => {
+                  void change(requestPath(`assets/work-orders/${row.id}`), "PATCH", "Work order cancelled.", {
+                    version: row.version, status: "CANCELLED",
+                  });
+                }}>Cancel work order</UiButton>}
+                {writable && row.status === "IN_PROGRESS" && <details>
+                  <summary className="cursor-pointer underline">Record completion</summary>
+                  <form className={panel} onSubmit={(event) => submit(
+                    event, `assets/work-orders/${row.id}`, "Work order completed.", false, "PATCH",
+                  )}>
+                    <input type="hidden" name="version" value={row.version} />
+                    <input type="hidden" name="status" value="COMPLETED" />
+                    <Field label="Completion date"><UiInput name="completed_date" type="date"
+                      defaultValue={new Date().toLocaleDateString("en-CA")} required /></Field>
+                    <TextField name="expenditure" title="Final expenditure" type="number" required />
+                    <TextField name="reference" title="Service reference" />
+                    <TextField name="notes" title="Completion notes" />
+                    <UiButton type="submit" disabled={busy}>Complete work order</UiButton>
+                  </form>
+                </details>}
+              </div>,
+            )}
+          </div>}</Load>
+          {writable && branch && <Load state={assetList}>{(data) =>
+            data.results.length ? <form className={formLayout} onSubmit={(event) => submit(event, "assets/work-orders", "Work order opened.")}>
+              <Field label="Asset"><UiSelect name="asset" required><option value="">Select asset</option>
+                {data.results.map((row) => <option key={row.id} value={row.id}>{row.name} · {row.asset_tag}</option>)}
+              </UiSelect></Field>
+              <Field label="Work type"><UiSelect name="kind"><option value="PREVENTIVE">Preventive maintenance</option>
+                <option value="CORRECTIVE">Breakdown repair</option><option value="CALIBRATION">Calibration</option></UiSelect></Field>
+              <TextField name="scheduled_date" title="Scheduled date" type="date" required />
+              <TextField name="vendor_name" title="Service vendor" />
+              <TextField name="reference" title="Work reference" />
+              <TextField name="notes" title="Work description" />
+              <UiButton type="submit" disabled={busy}>Open work order</UiButton>
+            </form> : <p>Register an asset before creating a work order.</p>
+          }</Load>}
+        </UiCardContent></UiCard>
+      </>}
       {section === "import" && <UiCard><UiCardContent className={panel}>
         <UiButton onClick={() => download("import", "healthcare-services.csv")}>Download CSV template</UiButton>
         {settings.revenue_write && writable && <form className={formLayout} onSubmit={(event) => submit(event, "import", "", true)}>

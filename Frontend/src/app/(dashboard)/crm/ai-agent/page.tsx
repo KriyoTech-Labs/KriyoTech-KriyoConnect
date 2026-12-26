@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useContext, useEffect, useState, useRef } from "react";
 import { Alert, Autocomplete, Avatar, Box, Button, Chip, CircularProgress, IconButton, Paper, Stack, Tab, Tabs, TextField, Typography } from "@mui/material";
 import { Bot, Building2, Copy, ExternalLink, History, MessageSquare, Search, Send, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { UiH1, UiInput, UiTextarea } from "@/components/product-ui";
+import { WorkspaceAccessContext } from "@/components/workspace-access-context";
 import { apiFetch } from "@/lib/api";
 import { companiesApi, type Company } from "@/lib/crm-api";
 import { format, formatDistanceToNow } from "date-fns";
@@ -51,6 +52,8 @@ interface DiscoveryCriteria {
 }
 
 export default function AIAgentPage() {
+  const access = useContext(WorkspaceAccessContext);
+  const writable = Boolean(access && access.workspace_writable !== false && access.role !== "AUDITOR");
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]['id']>('chat');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -149,7 +152,7 @@ export default function AIAgentPage() {
 
   const sendMessage = async (text = input) => {
     const userMessage = text.trim();
-    if (!userMessage || loading) return;
+    if (!writable || !userMessage || loading) return;
     setInput('');
     setLoading(true);
     setError('');
@@ -200,7 +203,7 @@ export default function AIAgentPage() {
   };
 
   const handleDiscovery = async () => {
-    if (discoveryLoading) return;
+    if (!writable || discoveryLoading) return;
     if (!discoveryCriteria.industry.trim() && !discoveryCriteria.location.trim()) {
       setDiscoveryError('Please provide at least industry or location');
       return;
@@ -236,7 +239,7 @@ export default function AIAgentPage() {
   };
 
   const handleResearch = async () => {
-    if (researchLoading) return;
+    if (!writable || researchLoading) return;
     if (!researchCompany) {
       setResearchError('Choose a company.');
       return;
@@ -291,6 +294,7 @@ export default function AIAgentPage() {
           ))}
         </Tabs>
       </Paper>
+      {access && !writable && activeTab !== "history" && <Alert severity="info" sx={{ mb: 2 }}>This workspace is read-only. You can still review run history.</Alert>}
 
       <Box role="tabpanel" id={`sales-agent-panel-${activeTab}`} aria-labelledby={`sales-agent-tab-${activeTab}`} sx={{ minWidth: 0 }}>
         {activeTab === "chat" && (
@@ -307,7 +311,7 @@ export default function AIAgentPage() {
                 <Box sx={{ maxWidth: 680, mx: "auto", py: { xs: 1, sm: 2 } }}>
                   <Typography component="h3" variant="subtitle2" sx={{ mb: 1 }}>Try a prompt</Typography>
                   <Stack spacing={1}>
-                    {prompts.map((prompt) => <Button key={prompt} variant="outlined" disabled={loading}
+                    {prompts.map((prompt) => <Button key={prompt} variant="outlined" disabled={!writable || loading}
                       onClick={() => void sendMessage(prompt)} sx={{ justifyContent: "space-between", textAlign: "left", bgcolor: "background.paper" }}
                       endIcon={<Send size={14} aria-hidden="true" />}>{prompt}</Button>)}
                   </Stack>
@@ -357,7 +361,7 @@ export default function AIAgentPage() {
                       void sendMessage();
                     }
                   }} />
-                <Button type="submit" variant="contained" startIcon={<Send size={16} aria-hidden="true" />} disabled={!input.trim() || loading}>Send</Button>
+                <Button type="submit" variant="contained" startIcon={<Send size={16} aria-hidden="true" />} disabled={!writable || !input.trim() || loading}>Send</Button>
               </Box>
               <Typography variant="caption" color="text.secondary" sx={{ display: { xs: "none", sm: "block" }, mt: 0.75 }}>Enter to send · Shift+Enter for a new line</Typography>
               {copyStatus && <Typography role="status" variant="caption">{copyStatus}</Typography>}
@@ -390,7 +394,7 @@ export default function AIAgentPage() {
                 </Box>
                 {discoveryError && <Alert severity="error">{discoveryError}</Alert>}
                 <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-                  <Button type="submit" variant="contained" startIcon={<Search size={15} aria-hidden="true" />} disabled={discoveryLoading}>Search imported leads</Button>
+                  <Button type="submit" variant="contained" startIcon={<Search size={15} aria-hidden="true" />} disabled={!writable || discoveryLoading}>Search imported leads</Button>
                   <Button type="button" disabled={discoveryLoading} onClick={() => { setDiscoveryCriteria(emptyCriteria); setDiscoveryError(""); setDiscoveryResults([]); setSearched(false); }}>Clear</Button>
                 </Stack>
               </Box>
@@ -444,7 +448,7 @@ export default function AIAgentPage() {
                     renderInput={(params) => <TextField {...params} placeholder="Search companies" />} />
                 </Box>
                 {researchError && <Alert severity="error">{researchError}</Alert>}
-                <Button type="submit" variant="contained" startIcon={<Building2 size={15} aria-hidden="true" />} disabled={!researchCompany || researchLoading}>Research company</Button>
+                <Button type="submit" variant="contained" startIcon={<Building2 size={15} aria-hidden="true" />} disabled={!writable || !researchCompany || researchLoading}>Research company</Button>
               </Box>
             </Paper>
             <Paper variant="outlined" sx={panel}>

@@ -33,9 +33,10 @@ export function PipelineChart({ dateRange = 30, owner, showDetails = false, show
   const [wonOverTime, setWonOverTime] = useState<Array<{ date: string; count: number; revenue: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [activeTab, setActiveTab] = useState<'stages' | 'revenue'>('stages');
+  const [activeTab, setActiveTab] = useState("stages");
 
   useEffect(() => {
+    let active = true;
     const fetchData = async () => {
       setLoading(true);
       setError('');
@@ -44,16 +45,18 @@ export function PipelineChart({ dateRange = 30, owner, showDetails = false, show
           dashboardApi.pipeline(),
           dashboardApi.timeseries(dateRange),
         ]);
+        if (!active) return;
         setPipelineData(pipelineRes || []);
         setWonOverTime(timeseriesRes.deals_won_over_time || []);
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Failed to load pipeline data');
+        if (active) setError(e instanceof Error ? e.message : 'Failed to load pipeline data');
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchData();
+    return () => { active = false; };
   }, [dateRange, owner]);
 
   if (loading) {
@@ -107,19 +110,14 @@ export function PipelineChart({ dateRange = 30, owner, showDetails = false, show
   };
 
   return (
-    <UiBox sx={{ p: 3, border: '1px solid', borderColor: 'divider', borderRadius: 2, minHeight: 300 }}>
-      <UiBox sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-        <UiH3>{showRevenue ? 'Revenue Pipeline' : 'Pipeline by Stage'}</UiH3>
-        <UiTabs value={activeTab} onValueChange={(value) => setActiveTab(value === "revenue" ? "revenue" : "stages")} variant="fullWidth">
-          <UiTabList>
-            <UiTab value="stages">By Stage</UiTab>
-            <UiTab value="revenue">Revenue Trend</UiTab>
-            <UiTab value="pipelines">By Pipeline</UiTab>
-          </UiTabList>
-        </UiTabs>
-      </UiBox>
-
-      <UiTabs value={activeTab} onValueChange={(value) => setActiveTab(value === "revenue" ? "revenue" : "stages")} variant="fullWidth">
+    <UiBox sx={{ p: { xs: 2, sm: 3 }, border: '1px solid', borderColor: 'divider', borderRadius: 2, minHeight: 300, minWidth: 0 }}>
+      <UiH3 sx={{ mb: 1 }}>{showRevenue ? 'Revenue pipeline' : 'Pipeline performance'}</UiH3>
+      <UiTabs value={activeTab} onValueChange={setActiveTab}>
+        <UiTabList aria-label="Pipeline report views">
+          <UiTab value="stages">By stage</UiTab>
+          <UiTab value="revenue">Revenue trend</UiTab>
+          <UiTab value="pipelines">By pipeline</UiTab>
+        </UiTabList>
         <UiTabPanel value="stages">
           <ResponsiveContainer width="100%" height={280}>
             <BarChart data={allStages} layout="vertical" margin={{ top: 10, right: 30, left: 80, bottom: 0 }}>
@@ -217,9 +215,9 @@ export function PipelineChart({ dateRange = 30, owner, showDetails = false, show
                   : '—'} 
               />
               <MetricItem 
-                label="Best Month" 
+                label="Highest revenue day"
                 value={wonOverTime.length > 0 
-                  ? format(new Date(wonOverTime.reduce((max, d) => parseFloat(d.revenue) > parseFloat(max.revenue) ? d : max).date), 'MMM yyyy') 
+                  ? format(new Date(wonOverTime.reduce((max, d) => parseFloat(d.revenue) > parseFloat(max.revenue) ? d : max).date), 'MMM d, yyyy')
                   : '—'} 
               />
             </UiBox>
@@ -232,7 +230,7 @@ export function PipelineChart({ dateRange = 30, owner, showDetails = false, show
               No pipelines configured
             </UiBox>
           ) : (
-            <UiBox sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 2 }}>
+            <UiBox sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 270px), 1fr))', gap: 2 }}>
               {pipelineData.map((pipeline) => (
                 <UiBox key={pipeline.pipeline_id} sx={{ p: 3, border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
                   <UiH3 sx={{ mb: 2 }}>{pipeline.pipeline_name}</UiH3>
@@ -247,8 +245,8 @@ export function PipelineChart({ dateRange = 30, owner, showDetails = false, show
                             bg: stage.color,
                           }}
                         />
-                        <UiBox sx={{ flex: 1, display: 'flex', alignItems: 'center', gap: 2, fontSize: 13 }}>
-                          <UiText weight="medium" style={{ minWidth: 100 }}>{stage.stage}</UiText>
+                        <UiBox sx={{ flex: 1, minWidth: 0, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, fontSize: 13 }}>
+                          <UiText weight="medium" sx={{ overflowWrap: "anywhere" }}>{stage.stage}</UiText>
                           <UiBadge variant="outlined" size="small">{stage.count}</UiBadge>
                           <UiBadge variant="outlined" size="small">₹{(parseFloat(stage.total_value)/100000).toFixed(1)}L</UiBadge>
                           {stage.is_won && <UiBadge variant="success" size="small">Won</UiBadge>}

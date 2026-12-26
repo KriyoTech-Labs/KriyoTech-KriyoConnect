@@ -100,6 +100,20 @@ const navigation = [
     description: "HRMS clients, subscriptions and collected revenue",
   },
   {
+    label: "KriyoHealth Dashboard",
+    href: "/admin-console/healthcare-dashboard",
+    icon: HeartPulse,
+    group: "Workspace",
+    description: "Healthcare clients, subscriptions, features and revenue",
+  },
+  {
+    label: "KriyoCRM Dashboard",
+    href: "/admin-console/crm-dashboard",
+    icon: UsersRound,
+    group: "Workspace",
+    description: "CRM clients, subscriptions, features and revenue",
+  },
+  {
     label: "Subscriptions",
     href: "/admin-console/subscriptions",
     icon: UsersRound,

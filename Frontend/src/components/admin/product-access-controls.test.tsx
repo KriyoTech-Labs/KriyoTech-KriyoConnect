@@ -116,11 +116,12 @@ it("lets a company return a product override to its subscription plan", async ()
   );
 });
 
-it("summarizes the current subscription and all six products, then reflects a saved override", async () => {
+it("summarizes the current subscription and all seven products, then reflects a saved override", async () => {
   const products: ProductAccess = {
     ...defaults,
     kriyobill: { enabled: true, source: "plan" },
     kriyoroute: { enabled: false, source: "company" },
+    kriyocrm: { enabled: true, source: "product_subscription" },
   };
   vi.mocked(apiFetch)
     .mockResolvedValueOnce(
@@ -168,11 +169,12 @@ it("summarizes the current subscription and all six products, then reflects a sa
     await screen.findByRole("heading", { name: "Activity timeline" }),
   ).toBeTruthy();
   expect(screen.getByText("Owner accepted workspace invitation")).toBeTruthy();
-  expect(summary.getAllByRole("listitem")).toHaveLength(6);
+  expect(summary.getAllByRole("listitem")).toHaveLength(7);
   const row = (name: string) => within(summary.getByText(name).closest("li")!);
   expect(row("KriyoBill").getByText("Subscription plan")).toBeTruthy();
   expect(row("KriyoRoute").getByText("Company override")).toBeTruthy();
   expect(row("KriyoVerify").getByText("Platform default")).toBeTruthy();
+  expect(row("KriyoCRM").getByText("Manage access in the product dashboard")).toBeTruthy();
   expect(apiFetch).toHaveBeenCalledTimes(1);
   fireEvent.change(row("KriyoBill").getByRole("combobox"), {
     target: { value: "false" },

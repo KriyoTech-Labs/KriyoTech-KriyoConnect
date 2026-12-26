@@ -4,12 +4,12 @@ from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.workspace_access import latest_subscription
 from tenants.models import Tenant
 
 from .models import AdminStaff, KriyoProduct, Plan
 from .permissions import IsAdminStaff
-from .product_access import company_product_access, resolve_product_access
+from .product_access import resolve_product_access
+from .services import entitlements_for
 from .views import audit
 
 
@@ -29,15 +29,7 @@ class ProductAccessView(APIView):
 
     def _data(self, scope):
         if isinstance(scope, Tenant):
-            subscription = latest_subscription(scope)
-            products = company_product_access(scope.pk, subscription.plan_id if subscription else None)
-            from .kriyohr_products import subscription_access, workspace_hr_subscription
-
-            products["kriyohr"] = {
-                "enabled": subscription_access(workspace_hr_subscription(scope)),
-                "source": "product_subscription",
-            }
-            return products
+            return entitlements_for(scope, include_products=True)["products"]
         saved = dict(scope.product_access.values_list("product", "enabled"))
         return resolve_product_access(saved)
 

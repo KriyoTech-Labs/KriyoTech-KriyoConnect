@@ -446,6 +446,22 @@ class SalesCRMAPIViewTest(TestCase):
         self.assertEqual(client.post(f'{task_url}/complete', {}, format='json').status_code, 400)
         self.assertEqual(Activity.objects.filter(tenant=self.tenant, kind='TASK_COMPLETED').count(), 1)
 
+    def test_contact_title_search_after_edit(self):
+        client = self.workspace_client()
+        company = client.post('/api/v1/sales/companies', {'name': 'Harbour Logistics'}, format='json')
+        self.assertEqual(company.status_code, 201, company.data)
+        contact = client.post('/api/v1/sales/contacts', {
+            'company': company.data['id'], 'first_name': 'Maya', 'title': 'Dispatcher',
+        }, format='json')
+        self.assertEqual(contact.status_code, 201, contact.data)
+        updated = client.patch(f"/api/v1/sales/contacts/{contact.data['id']}", {'title': 'Operations Director'}, format='json')
+        self.assertEqual(updated.status_code, 200, updated.data)
+
+        matching = client.get('/api/v1/sales/contacts', {'search': ' director ', 'company': company.data['id']})
+        self.assertEqual(matching.status_code, 200, matching.data)
+        self.assertEqual([row['id'] for row in matching.data['results']], [contact.data['id']])
+        self.assertEqual(client.get('/api/v1/sales/contacts', {'search': 'dispatcher'}).data['count'], 0)
+
     def test_bulk_archive_preserves_status(self):
         lead = Lead.objects.create(tenant=self.tenant, first_name='Qualified buyer', status=Lead.Status.QUALIFIED)
         client = self.workspace_client()

@@ -31,7 +31,14 @@ export default function CrmReportsPage() {
     };
   }, []);
 
-  const status: ComponentProps<typeof MetricCard>[] = [];
+  const stats: ComponentProps<typeof MetricCard>[] = [
+    { title: "Total leads", value: metrics?.total_leads ?? "—", icon: Users, color: "primary", trend: metrics ? `${metrics.new_leads} new leads` : undefined },
+    { title: "Qualified", value: metrics?.qualified_leads ?? "—", icon: Target, color: "success", trend: metrics ? `${Math.round(metrics.qualified_leads / (metrics.total_leads || 1) * 100)}% of total` : undefined },
+    { title: "Open pipeline", value: metrics ? currency(metrics.pipeline_value) : "—", icon: BriefcaseBusiness, color: "info", trend: metrics ? `${metrics.active_opportunities} opportunities` : undefined },
+    { title: "Conversion rate", value: metrics ? `${metrics.conversion_rate}%` : "—", icon: TrendingUp, color: "warning", trend: metrics ? `${metrics.won_deals} deals won` : undefined },
+    { title: "Won deals", value: metrics?.won_deals ?? "—", icon: Trophy, color: "success", trend: metrics ? `${currency(metrics.avg_deal_size)} avg. deal` : undefined },
+    { title: "Tasks due", value: metrics?.upcoming_tasks ?? "—", icon: Clock3, color: "primary" },
+  ];
 
   return (
     <CrmPage title="Reports & analytics" icon={BarChart3} description="Track lead quality, pipeline health, and sales performance.">
@@ -39,7 +46,7 @@ export default function CrmReportsPage() {
       <Box component="section" aria-labelledby="crm-report-overview" sx={{ mb: 3 }}>
         <Typography component="h2" variant="subtitle1" id="crm-report-overview" sx={{ mb: 1, fontWeight: 700 }}>Workspace overview</Typography>
         <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))", xl: "repeat(6, minmax(0, 1fr))" } }}>
-          {status.map((stat: ComponentProps<typeof MetricCard>) => <MetricCard key={stat.title} {...stat} />)}
+          {stats.map((stat) => <MetricCard key={stat.title} {...stat} />)}
         </Box>
       </Box>
       <Box component="section" aria-labelledby="crm-report-trends" sx={{ mb: 3 }}>

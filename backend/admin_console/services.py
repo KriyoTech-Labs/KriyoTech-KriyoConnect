@@ -19,8 +19,12 @@ def entitlements_for(tenant, *, include_products=False):
                 'source': 'plan',
             }
     now = timezone.now()
-    from .models import KriyoHRPrice, KriyoHRSubscription
+    from .models import KriyoHRPrice, KriyoHRSubscription, KriyoProductSubscription
     hr_subscription = KriyoHRSubscription.objects.filter(tenant=tenant).first()
+    standalone_subscriptions = {
+        row.product: row
+        for row in KriyoProductSubscription.objects.filter(tenant=tenant)
+    }
     hr_plan = None
     if hr_subscription and hr_subscription.plan_code:
         price = KriyoHRPrice.objects.first()
@@ -44,6 +48,8 @@ def entitlements_for(tenant, *, include_products=False):
     from .solution_catalog import FLEET_KEYS
 
     catalog = Feature.objects.filter(is_active=True)
+    from .standalone_products import standalone_subscription_access
+
     hr_access = None
     for feature in catalog:
         if feature.solution_name == "KriyoHR":
@@ -63,6 +69,31 @@ def entitlements_for(tenant, *, include_products=False):
             if hr_access and included_hr_features is not None and feature.key not in included_hr_features:
                 values[feature.key]["enabled"] = False
                 values[feature.key]["source"] = 'not included in KriyoHR plan'
+        if feature.solution_name in {"KriyoHealth", "KriyoCRM"}:
+            product = "healthcare" if feature.solution_name == "KriyoHealth" else "kriyocrm"
+            product_subscription = standalone_subscriptions.get(product)
+            if product_subscription:
+                product_access = standalone_subscription_access(product_subscription, now)
+                included = product_subscription.included_features or []
+                override = values.get(feature.key)
+                if not product_access or feature.key not in included:
+                    values[feature.key] = {
+                        "enabled": False,
+                        "limit_value": None,
+                        "limit_period": "",
+                        "source": (
+                            "not included in product plan"
+                            if product_access
+                            else "product subscription inactive"
+                        ),
+                    }
+                elif not override or override.get("source") != "override":
+                    values[feature.key] = {
+                        "enabled": True,
+                        "limit_value": None,
+                        "limit_period": "",
+                        "source": "product_subscription",
+                    }
         if feature.key not in values:
             inherited = feature.key in FLEET_KEYS and values.get("fleet_management", {}).get("enabled", False)
             if feature.key == "settlement_review":
@@ -83,6 +114,15 @@ def entitlements_for(tenant, *, include_products=False):
         result["products"]["kriyohr"] = {
             "enabled": hr_access if hr_access is not None else subscription_access(workspace_hr_subscription(tenant)),
             "source": "product_subscription",
+        }
+        healthcare_subscription = standalone_subscriptions.get("healthcare")
+        result["products"]["healthcare"] = {
+            "enabled": (
+                standalone_subscription_access(healthcare_subscription, now)
+                if healthcare_subscription
+                else bool(result["features"].get("healthcare", {}).get("enabled"))
+            ),
+            "source": "product_subscription" if healthcare_subscription else "feature entitlement",
         }
     return result
 

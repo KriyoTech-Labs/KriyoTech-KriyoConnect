@@ -107,6 +107,7 @@ export function LeadForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setSubmitError('');
     if (!validate(formData)) return;
     try {
@@ -307,7 +308,7 @@ export function LeadForm({
                 placeholder="Select status"
                 value={formData.status}
                 onChange={(e) => handleChange('status', e.target.value as LeadStatus)}
-                options={STATUS_OPTIONS}
+                options={initialData?.status === "CONVERTED" ? [...STATUS_OPTIONS, { value: "CONVERTED", label: "Converted" }] : STATUS_OPTIONS}
               />
             </div>
             <div>

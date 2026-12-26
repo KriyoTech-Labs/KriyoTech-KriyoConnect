@@ -23,6 +23,7 @@ export function LeadsChart({ dateRange = 30, owner, showDetails = false }: Leads
   const [error, setError] = useState('');
 
   useEffect(() => {
+    let active = true;
     const fetchData = async () => {
       setLoading(true);
       setError('');
@@ -31,6 +32,7 @@ export function LeadsChart({ dateRange = 30, owner, showDetails = false }: Leads
           dashboardApi.timeseries(dateRange),
           dashboardApi.funnel(),
         ]);
+        if (!active) return;
 
         // Filter by owner if specified
         let filteredTimeseries = timeseriesRes.leads_over_time || [];
@@ -46,13 +48,14 @@ export function LeadsChart({ dateRange = 30, owner, showDetails = false }: Leads
 
         setStatusData(funnelRes || []);
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Failed to load chart data');
+        if (active) setError(e instanceof Error ? e.message : 'Failed to load chart data');
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchData();
+    return () => { active = false; };
   }, [dateRange, owner]);
 
   if (loading) {

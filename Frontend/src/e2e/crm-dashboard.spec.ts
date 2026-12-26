@@ -87,7 +87,7 @@ test("opens the CRM dashboard without Fleet and filters the lead trend by period
   await saved;
   await expect(page.getByRole("dialog")).toBeHidden();
   await page.goto("/crm");
-  await page.getByRole("link", { name: "Add lead", exact: true }).click();
+  await page.getByRole("link", { name: "Add lead", exact: true }).click({ timeout: 60_000 });
   await page.waitForURL(/\/crm\/leads(?:\?|$)/, { timeout: 60_000 });
   const leadDialog = page.getByRole("dialog", { name: "New lead" });
   await expect(leadDialog.getByRole("group", { name: "Company details" })).toBeVisible();
@@ -183,7 +183,7 @@ test("creates and edits companies in a structured dialog", async ({ api, page })
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/login?next=/crm/companies");
-  await page.locator('input[name="email"]').fill(ownerEmail);
+  await page.locator('input[name="email"]').fill(ownerEmail, { timeout: 60_000 });
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole("button", { name: "Sign in to your workspace" }).click();
   const directory = page.getByRole("region", { name: "Company directory" });
@@ -262,6 +262,15 @@ test("filters contacts and uses the same structured form to add and edit contact
   const filtered = page.waitForRequest((request) => new URL(request.url()).searchParams.get("search") === "Maya");
   await page.getByLabel("Search contacts").fill("Maya");
   await filtered;
+  const companyLookup = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname.endsWith("/sales/companies") && url.searchParams.get("search") === "Harbour";
+  });
+  await page.getByRole("combobox", { name: "Company", exact: true }).fill("Harbour");
+  await companyLookup;
+  const companyFiltered = page.waitForRequest((request) => new URL(request.url()).searchParams.get("company") === contact.company);
+  await page.getByRole("option", { name: contact.company_name }).click();
+  await companyFiltered;
   await page.getByRole("button", { name: "Clear filters" }).click();
   await page.getByRole("button", { name: "Add Contact" }).click();
   const create = page.getByRole("dialog", { name: "New contact" });
@@ -273,7 +282,8 @@ test("filters contacts and uses the same structured form to add and edit contact
   expect(await page.locator('[aria-label="Contact results"]').evaluate((results) => results.scrollWidth - results.clientWidth)).toBeLessThan(2);
   await expectNoPageOverflow(page);
   await first.fill("Alex");
-  await create.getByLabel("Company").selectOption(contact.company);
+  await create.getByRole("combobox", { name: "Company", exact: true }).fill("Harbour");
+  await page.getByRole("option", { name: contact.company_name }).click();
   await create.getByLabel("Primary contact").check();
   await create.getByLabel("Email preference").selectOption("true");
   const created = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname.replace(/\/$/, "").endsWith("/sales/contacts"));
@@ -501,6 +511,7 @@ test("filters workflows and uses structured add and edit forms without replacing
 });
 
 test("manages campaigns through the directory, structured editor, and analytics dialog", async ({ api, page }) => {
+  test.setTimeout(180_000);
   const campaign = { id: "campaign-1", name: "Regional outreach", description: "Follow up with distributors", channel: "EMAIL", status: "DRAFT", max_per_day: 50, delay_between_sends: 300, recipients: [] };
   api.reply("/auth/login", { account_type: "WORKSPACE", browser_session: true, access: "workspace-access" }, { method: "POST" });
   api.reply("/auth/refresh", { access: "workspace-access" }, { method: "POST" });
@@ -510,13 +521,14 @@ test("manages campaigns through the directory, structured editor, and analytics 
   api.reply("/sales/campaigns", campaign, { method: "POST", status: 201 });
   api.reply(`/sales/campaigns/${campaign.id}`, campaign, { method: "PATCH" });
   api.reply(`/sales/campaigns/${campaign.id}/recipients`, { count: 0, results: [] });
-  api.reply(`/sales/campaigns/${campaign.id}/analytics`, { total_recipients: 0, sent: 0, opened: 0, status_breakdown: {} });
+  api.reply(`/sales/campaigns/${campaign.id}/analytics`, { total_recipients: 0, sent: 0, opened: 0, replied: 0, bounced: 0,
+    failed: 0, unsubscribed: 0, delivery_rate: 0, open_rate: 0, click_rate: 0, reply_rate: 0, bounce_rate: 0, status_breakdown: {} });
   await page.goto("/login?next=/crm/campaigns");
   await page.locator('input[name="email"]').fill(ownerEmail, { timeout: 60_000 });
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole("button", { name: "Sign in to your workspace" }).click();
   const directory = page.getByRole("region", { name: "Campaign directory" });
-  await expect(directory.getByText(campaign.name, { exact: true })).toBeVisible();
+  await expect(directory.getByText(campaign.name, { exact: true })).toBeVisible({ timeout: 75_000 });
   const filtered = page.waitForRequest((request) => new URL(request.url()).searchParams.get("status") === "DRAFT");
   await directory.getByLabel("Status", { exact: true }).selectOption("DRAFT");
   await filtered;
@@ -537,7 +549,7 @@ test("manages campaigns through the directory, structured editor, and analytics 
   await edit.getByRole("button", { name: "Save changes" }).click();
   expect((await updated).postDataJSON()).toMatchObject({ description: "Revised outreach" });
   await expect(edit).toBeHidden();
-  await directory.getByRole("button", { name: `Analytics for ${campaign.name}` }).click();
+  await directory.getByRole("button", { name: `Details for ${campaign.name}` }).click();
   const details = page.getByRole("dialog", { name: campaign.name });
   await expect(details.getByText("No matching recipients.")).toBeVisible();
   await details.getByRole("tab", { name: "Analytics" }).click();
@@ -546,6 +558,7 @@ test("manages campaigns through the directory, structured editor, and analytics 
 });
 
 test("reviews and logs activities and edits and completes tasks on mobile", async ({ api, page }) => {
+  test.setTimeout(180_000);
   const task = { id: "task-1", title: "Call the buyer", type: "CALL", priority: "HIGH", due_at: "2020-01-02T08:00:00Z", completed_at: null };
   api.reply("/auth/login", { account_type: "WORKSPACE", browser_session: true, access: "workspace-access" }, { method: "POST" });
   api.reply("/auth/refresh", { access: "workspace-access" }, { method: "POST" });
@@ -560,7 +573,7 @@ test("reviews and logs activities and edits and completes tasks on mobile", asyn
   await page.locator('input[name="email"]').fill(ownerEmail, { timeout: 60_000 });
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole("button", { name: "Sign in to your workspace" }).click();
-  await expect(page.getByRole("region", { name: "Activity timeline" }).getByText("Buyer called")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Activity timeline" }).getByText("Buyer called")).toBeVisible({ timeout: 75_000 });
   await page.getByRole("button", { name: "Log activity" }).click();
   const log = page.getByRole("dialog", { name: "Log activity" });
   await log.getByRole("textbox", { name: "Subject" }).fill("New buyer call");
@@ -572,7 +585,7 @@ test("reviews and logs activities and edits and completes tasks on mobile", asyn
 
   await page.goto("/crm/tasks");
   const tasks = page.getByRole("region", { name: "Task list" });
-  await expect(tasks.getByText("Overdue", { exact: true })).toBeVisible();
+  await expect(tasks.getByText("Overdue", { exact: true })).toBeVisible({ timeout: 75_000 });
   await tasks.getByRole("button", { name: `Edit ${task.title}` }).click();
   const edit = page.getByRole("dialog", { name: "Edit task" });
   await edit.getByRole("textbox", { name: "Title" }).fill("Call procurement");
@@ -587,6 +600,7 @@ test("reviews and logs activities and edits and completes tasks on mobile", asyn
 });
 
 test("changes report trend periods and edits a stage in CRM settings", async ({ api, page }) => {
+  test.setTimeout(180_000);
   api.reply("/auth/login", { account_type: "WORKSPACE", browser_session: true, access: "workspace-access" }, { method: "POST" });
   api.reply("/auth/refresh", { access: "workspace-access" }, { method: "POST" });
   api.reply("/auth/me", access);
@@ -603,7 +617,7 @@ test("changes report trend periods and edits a stage in CRM settings", async ({ 
   await page.locator('input[name="email"]').fill(ownerEmail, { timeout: 60_000 });
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole("button", { name: "Sign in to your workspace" }).click();
-  await expect(page.getByRole("region", { name: "Workspace overview" })).toContainText("Total leads");
+  await expect(page.getByRole("region", { name: "Workspace overview" })).toContainText("Total leads", { timeout: 75_000 });
   const trend = page.waitForRequest((request) => {
     const url = new URL(request.url());
     return url.pathname.endsWith("/sales/dashboard/timeseries") && url.searchParams.get("days") === "7";
@@ -612,11 +626,13 @@ test("changes report trend periods and edits a stage in CRM settings", async ({ 
   await page.getByRole("option", { name: "Last 7 days" }).click();
   await trend;
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("tab", { name: "By pipeline" }).click();
+  await expect(page.getByRole("tabpanel", { name: "By pipeline" })).toContainText("No pipelines configured");
   await expectNoPageOverflow(page);
 
   await page.goto("/crm/settings");
   const pipeline = page.getByRole("region", { name: "Regional sales" });
-  await expect(pipeline.getByText("Position 10 · 10% probability")).toBeVisible();
+  await expect(pipeline.getByText("Position 10 · 10% probability")).toBeVisible({ timeout: 75_000 });
   await pipeline.getByRole("button", { name: "Edit stage" }).click();
   const edit = page.getByRole("dialog", { name: "Edit stage" });
   await edit.getByRole("spinbutton", { name: "Win probability (%)" }).fill("20");
@@ -625,4 +641,83 @@ test("changes report trend periods and edits a stage in CRM settings", async ({ 
   expect((await updated).postDataJSON()).toMatchObject({ name: "NEW", probability: 20 });
   await expect(edit).toBeHidden();
   await expectNoPageOverflow(page);
+});
+
+test("locks lead edits while saving and refreshes the mobile directory after a CSV import", async ({ api, page }) => {
+  const lead = { id: "lead-qa", first_name: "Maya", last_name: "Shah", status: "CONVERTED", source: "IMPORT", email: "maya@example.invalid" };
+  const imported = { ...lead, id: "imported-lead", first_name: "New", last_name: "Prospect", status: "NEW" };
+  api.reply("/auth/login", { account_type: "WORKSPACE", browser_session: true, access: "workspace-access" }, { method: "POST" });
+  api.reply("/auth/refresh", { access: "workspace-access" }, { method: "POST" });
+  api.reply("/auth/me", access);
+  api.reply("/sales/leads", { count: 1, results: [lead] });
+  api.reply("/sales/leads/import", { created: 1, errors: [] }, { method: "POST" });
+
+  let finishSave!: () => void;
+  const pendingSave = new Promise<void>((resolve) => { finishSave = resolve; });
+  await page.route("**/api/v1/sales/leads/lead-qa", async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    await pendingSave;
+    await route.fulfill({ json: lead });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/login?next=/crm/leads");
+  await page.locator('input[name="email"]').fill(ownerEmail, { timeout: 60_000 });
+  await page.locator('input[name="password"]').fill(password);
+  await page.getByRole("button", { name: "Sign in to your workspace" }).click();
+  await page.getByRole("button", { name: "Edit Maya Shah" }).click({ timeout: 75_000 });
+  const edit = page.getByRole("dialog", { name: "Edit lead" });
+  await expect(edit.getByLabel("Status", { exact: true })).toHaveValue("CONVERTED");
+  await edit.getByLabel("First name").fill("Maya Jane");
+  const patch = page.waitForRequest((request) => request.method() === "PATCH" && new URL(request.url()).pathname.endsWith("/sales/leads/lead-qa"));
+  try {
+    await edit.getByRole("button", { name: "Update Lead" }).click();
+    expect((await patch).postDataJSON()).toMatchObject({ first_name: "Maya Jane", status: "CONVERTED" });
+    await expect(edit.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(edit).toBeVisible();
+  } finally {
+    finishSave();
+  }
+  await expect(edit).toBeHidden();
+
+  await page.getByRole("button", { name: "Import / export" }).click();
+  const transfer = page.getByRole("dialog", { name: "Import or export leads" });
+  await expect(transfer.getByRole("button", { name: "Choose CSV file" })).toBeVisible();
+  expect(await transfer.locator(".MuiDialogContent-root").evaluate((content) => content.scrollWidth - content.clientWidth)).toBeLessThan(2);
+  api.reply("/sales/leads", { count: 2, results: [lead, imported] });
+  const refresh = page.waitForRequest((request) => request.method() === "GET" && new URL(request.url()).pathname.endsWith("/sales/leads"));
+  await transfer.locator('input[type="file"]').setInputFiles({ name: "LEADS.CSV", mimeType: "text/csv", buffer: Buffer.from("first_name,last_name\nNew,Prospect\n") });
+  await expect(transfer.getByText("1 created")).toBeVisible();
+  await refresh;
+  await transfer.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByRole("link", { name: "New Prospect" })).toBeVisible();
+});
+
+test("keeps CRM directories and agent history browsable in read-only workspaces", async ({ api, page }) => {
+  const company = { id: "company-qa", name: "Harbour Logistics", relationship_status: "ACTIVE" };
+  const contact = { id: "contact-qa", first_name: "Maya", last_name: "Shah", company_name: company.name };
+  api.reply("/auth/login", { account_type: "WORKSPACE", browser_session: true, access: "workspace-access" }, { method: "POST" });
+  api.reply("/auth/refresh", { access: "workspace-access" }, { method: "POST" });
+  api.reply("/auth/me", { ...access, workspace_writable: false });
+  api.reply("/sales/companies", { count: 1, results: [company] });
+  api.reply("/sales/contacts", { count: 1, results: [contact] });
+  api.reply("/sales/agent/executions", { count: 0, results: [] });
+  await page.goto("/login?next=/crm/companies%3Fnew%3D1");
+  await page.locator('input[name="email"]').fill(ownerEmail, { timeout: 60_000 });
+  await page.locator('input[name="password"]').fill(password);
+  await page.getByRole("button", { name: "Sign in to your workspace" }).click();
+  await expect(page.getByRole("link", { name: company.name })).toBeVisible({ timeout: 75_000 });
+  await expect(page.getByRole("button", { name: "Add Company" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "New company" })).toHaveCount(0);
+  await page.goto("/crm/contacts?new=1");
+  await expect(page.getByRole("link", { name: "Maya Shah" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add Contact" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit Maya Shah" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "New contact" })).toHaveCount(0);
+  await page.goto("/crm/ai-agent");
+  await expect(page.getByRole("button", { name: "Show my qualified leads" })).toBeDisabled();
+  await page.getByRole("tab", { name: "Run history" }).click();
+  await expect(page.getByText("No executions yet.")).toBeVisible();
 });

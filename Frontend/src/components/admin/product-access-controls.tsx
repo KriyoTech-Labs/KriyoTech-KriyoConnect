@@ -26,7 +26,8 @@ const sourceLabel = {
   company: "Company override",
   plan: "Subscription plan",
   default: "Platform default",
-  product_subscription: "KriyoHR subscription",
+  product_subscription: "Standalone product subscription",
+  "feature entitlement": "Feature entitlement",
 } as const;
 const subscriptionLabels: Record<string, string> = {
   ONBOARDING: "Onboarding",
@@ -236,6 +237,10 @@ export function ProductAccessControls({
                         {t("Grant a KriyoHR trial to activate")}
                       </button>
                     )
+                  ) : access.source === "product_subscription" ? (
+                    <span className="text-xs text-slate-600">
+                      {t("Manage access in the product dashboard")}
+                    </span>
                   ) : companyId ? (
                     <select
                       aria-label={`${name} ${t("override")}`}

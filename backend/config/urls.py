@@ -16,6 +16,7 @@ from rest_framework_simplejwt.views import TokenBlacklistView, TokenObtainPairVi
 from accounts.auth import UnifiedLoginSerializer
 from accounts.password_reset import PasswordResetConfirm, PasswordResetRequest
 from accounts.views import VerifyEmailView
+from admin_console.standalone_products import StandaloneProductBilling
 from config.health import health_check, liveness_check, readiness_check
 from config.onboarding import (
     CompleteOnboardingView,
@@ -111,6 +112,14 @@ urlpatterns = [
     path('api/v1/auth/oauth/google/callback/', GoogleSignInCallback.as_view(), name='google_signin_callback'),
     path('api/v1/admin/', include('admin_console.urls')),
     path('api/v1/admin/settlements/', include(platform_patterns)),
+    path(
+        'api/v1/standalone-products/<slug:product>/billing',
+        StandaloneProductBilling.as_view(),
+    ),
+    path(
+        'api/v1/standalone-products/<slug:product>/billing/<str:action>',
+        StandaloneProductBilling.as_view(),
+    ),
     path('api/v1/settlements/', include('settlements.urls')),
     # Specific app prefixes MUST come before the catch-all invoices prefix
     path('api/v1/contracts/', include('contracts.urls')),

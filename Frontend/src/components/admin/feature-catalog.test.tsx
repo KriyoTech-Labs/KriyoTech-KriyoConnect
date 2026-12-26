@@ -75,7 +75,7 @@ const features: CatalogFeature[] = [
   },
 ];
 
-it("groups HR and other product features while keeping custom features available", () => {
+it("groups HR, CRM, and other product features while keeping custom features available", () => {
   const result = Object.fromEntries(
     groupFeatures(features).map((group) => [
       group.label,
@@ -93,6 +93,7 @@ it("groups HR and other product features while keeping custom features available
     ],
     KriyoBudget: ["fleet_reports", "fleet_fuel"],
     KriyoCollect: ["fleet_customer_billing"],
+    KriyoCRM: [],
     "Fleet operations": ["ai_copilot"],
     "Other features": ["special_feature"],
   });

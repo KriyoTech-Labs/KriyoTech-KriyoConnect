@@ -68,7 +68,7 @@ test("lists every sidebar area and opens the Warehouse and Accounting registers"
     "Profitability",
     "Documents",
     "Compliance",
-    "HR & Payroll",
+    "Driver Payroll",
     "Approvals",
     "Reports & Analytics",
     "AI Assistant",

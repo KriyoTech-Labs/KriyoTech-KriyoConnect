@@ -5,6 +5,7 @@ import { ContentSkeleton } from "@/components/content-skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import "@/lib/razorpay-checkout";
+import { StandaloneProductCheckout } from "@/components/standalone-product-checkout";
 import {
   MainCard,
   TextField,
@@ -760,6 +761,8 @@ export default function BillingPage() {
           {hrPlan && <Typography variant="caption" className="mt-2 block text-slate-500">{hrPlan.description}. Annual billing is charged for 10 months. Prices exclude GST; AI usage is limited.</Typography>}
         </MainCard>
       )}
+      <StandaloneProductCheckout product="healthcare" label="KriyoHealth" />
+      <StandaloneProductCheckout product="kriyocrm" label="KriyoCRM" />
     </Box>
   );
 }

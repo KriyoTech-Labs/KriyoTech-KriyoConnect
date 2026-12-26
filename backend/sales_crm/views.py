@@ -553,9 +553,10 @@ class Contacts(TenantListCreate):
         company_id = self.request.query_params.get('company')
         if company_id:
             rows = rows.filter(company_id=company_id)
-        search = self.request.query_params.get('search')
+        search = self.request.query_params.get('search', '').strip()
         if search:
-            rows = rows.filter(Q(first_name__icontains=search) | Q(last_name__icontains=search) | Q(email__icontains=search))
+            rows = rows.filter(Q(first_name__icontains=search) | Q(last_name__icontains=search) |
+                               Q(email__icontains=search) | Q(title__icontains=search))
         return rows.select_related('company')
 
 

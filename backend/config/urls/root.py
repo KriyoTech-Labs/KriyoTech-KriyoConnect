@@ -24,6 +24,7 @@ import json
 
 from config.views import bad_request, permission_denied, page_not_found, server_error
 from accounts.auth import UnifiedLoginView
+from admin_console.standalone_products import StandaloneProductBilling
 from invoices.views import Me, MyWorkspaces
 from accounts.password_reset import PasswordResetConfirm, PasswordResetRequest
 from accounts.browser_sessions import SessionLogoutView, SessionRefreshView
@@ -238,6 +239,14 @@ urlpatterns = [
     # Legacy API v1
     path('api/v1/admin/', include('admin_console.urls')),
     path('api/v1/admin/settlements/', include(platform_patterns)),
+    path(
+        'api/v1/standalone-products/<slug:product>/billing',
+        StandaloneProductBilling.as_view(),
+    ),
+    path(
+        'api/v1/standalone-products/<slug:product>/billing/<str:action>',
+        StandaloneProductBilling.as_view(),
+    ),
     path('api/v1/settlements/', include('settlements.urls')),
     path('api/v1/invoices/', include('invoices.urls')),
     # Keep legacy top-level API paths used by the web client (branches,

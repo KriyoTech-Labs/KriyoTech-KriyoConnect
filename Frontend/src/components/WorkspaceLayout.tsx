@@ -955,7 +955,7 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
                       }}
                     >
                       <Image
-                        src="/kriyo-tech-monogram-ivory.jpg"
+                        src="/kriyotech-monogram-ivory.jpg"
                         alt="KriyoTech"
                         width={40}
                         height={40}

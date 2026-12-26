@@ -112,13 +112,17 @@ export default function CrmSettingsPage() {
           <Stack spacing={2} sx={{ minWidth: 0 }}>
             <CrmPanel title="Sales agent" action={canOpenWorkspacePage("/crm/ai-agent", access) && <Button component={Link} href="/crm/ai-agent" size="small">Open agent</Button>}>
               <Box sx={{ px: 2, py: 1 }}>
-                {[["Discovery", agent?.enabled && agent.discovery_enabled], ["Research", agent?.enabled && agent.research_enabled],
-                  ["Qualification", agent?.enabled && agent.qualification_enabled], ["Automatic outreach approval", agent?.auto_approve_outreach]].map(([name, enabled]) => (
+                {([["Discovery", agent?.enabled && agent.discovery_enabled], ["Research", agent?.enabled && agent.research_enabled],
+                  ["Qualification", agent?.enabled && agent.qualification_enabled]] as const).map(([name, enabled]) => (
                     <Box key={String(name)} sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, py: 0.65 }}>
                       <Typography variant="body2">{name}</Typography>
                       <Chip size="small" variant="outlined" color={enabled ? "success" : "default"} label={enabled ? "Enabled" : "Off"} />
                     </Box>
                   ))}
+                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, py: 0.65 }}>
+                  <Typography variant="body2">Outreach approval</Typography>
+                  <Chip size="small" variant="outlined" label={agent?.auto_approve_outreach ? "Automatic" : "Manual"} />
+                </Box>
               </Box>
             </CrmPanel>
             <CrmPanel title="Lead sources">

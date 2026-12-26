@@ -147,5 +147,77 @@ class ReportSchedule(models.Model):
     snapshot = models.JSONField(default=dict, blank=True)
 
 
+class MedicalAsset(models.Model):
+    class Status(models.TextChoices):
+        ACTIVE = "ACTIVE", "Active"
+        OUT_OF_SERVICE = "OUT_OF_SERVICE", "Out of service"
+        RETIRED = "RETIRED", "Retired"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    branch = models.ForeignKey("tenants.Branch", on_delete=models.PROTECT)
+    department = models.SlugField(max_length=64)
+    name = models.CharField(max_length=160)
+    category = models.CharField(max_length=64)
+    manufacturer = models.CharField(max_length=120, blank=True)
+    model = models.CharField(max_length=120, blank=True)
+    serial_number = models.CharField(max_length=100)
+    asset_tag = models.CharField(max_length=100)
+    location = models.CharField(max_length=160, blank=True)
+    purchase_date = models.DateField(null=True, blank=True)
+    purchase_value = models.DecimalField(max_digits=16, decimal_places=2, default=0)
+    warranty_end = models.DateField(null=True, blank=True)
+    amc_end = models.DateField(null=True, blank=True)
+    next_maintenance = models.DateField(null=True, blank=True)
+    next_calibration = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.ACTIVE)
+    telemetry_enabled = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["branch", "serial_number"], name="health_asset_serial_unique"),
+            models.UniqueConstraint(fields=["branch", "asset_tag"], name="health_asset_tag_unique"),
+            models.CheckConstraint(condition=models.Q(purchase_value__gte=0), name="health_asset_value_nonnegative"),
+        ]
+        indexes = [
+            models.Index(fields=["branch", "department", "status"], name="health_asset_scope_idx"),
+            models.Index(fields=["next_maintenance"], name="health_asset_next_maint_idx"),
+            models.Index(fields=["next_calibration"], name="health_asset_next_cal_idx"),
+        ]
+
+
+class AssetWorkOrder(models.Model):
+    class Kind(models.TextChoices):
+        PREVENTIVE = "PREVENTIVE", "Preventive maintenance"
+        CORRECTIVE = "CORRECTIVE", "Breakdown repair"
+        CALIBRATION = "CALIBRATION", "Calibration"
+
+    class Status(models.TextChoices):
+        OPEN = "OPEN", "Open"
+        IN_PROGRESS = "IN_PROGRESS", "In progress"
+        COMPLETED = "COMPLETED", "Completed"
+        CANCELLED = "CANCELLED", "Cancelled"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    asset = models.ForeignKey(MedicalAsset, on_delete=models.PROTECT, related_name="work_orders")
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.OPEN)
+    scheduled_date = models.DateField()
+    completed_date = models.DateField(null=True, blank=True)
+    vendor_name = models.CharField(max_length=160, blank=True)
+    reference = models.CharField(max_length=100, blank=True)
+    expenditure = models.DecimalField(max_digits=16, decimal_places=2, default=0)
+    notes = models.TextField(blank=True)
+    version = models.PositiveIntegerField(default=1)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(expenditure__gte=0), name="health_asset_expenditure_nonnegative"),
+        ]
+        indexes = [models.Index(fields=["scheduled_date", "status"], name="health_asset_work_idx")]
+
+
 from .claim_models import ClaimActivity, ClaimSettlement, InsuranceClaim, InsurancePolicy, InsuranceProvider  # noqa: E402, F401
 

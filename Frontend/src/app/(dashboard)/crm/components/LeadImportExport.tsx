@@ -55,8 +55,13 @@ export function LeadImportExport({
   };
 
   const handleFile = async (file: File) => {
-    if (!file.name.endsWith('.csv')) {
+    if (importLoading) return;
+    if (!file.name.toLowerCase().endsWith('.csv')) {
       setImportError('Please select a CSV file');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setImportError('CSV must be 5 MB or smaller.');
       return;
     }
 
@@ -113,25 +118,22 @@ Jane,Smith,Tech Inc,jane@tech.com,+1234567891,https://tech.com,Technology,Bangal
   };
 
   return (
-    <UiBox sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'flex-start' }}>
+    <UiBox sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }, gap: 2, alignItems: 'start' }}>
       {/* Import Section */}
       <UiBox 
         sx={{ 
-          flex: 1, 
-          minWidth: 300, 
+          minWidth: 0,
           p: 3, 
           border: `2px ${dragActive ? 'solid' : 'dashed'}`, 
           borderColor: dragActive ? 'primary.main' : 'divider', 
           borderRadius: 2, 
           bg: dragActive ? 'action.hover' : 'transparent',
           transition: 'all 0.2s',
-          cursor: 'pointer',
         }}
         onDragEnter={handleDrag}
         onDragLeave={handleDrag}
         onDragOver={handleDrag}
         onDrop={handleDrop}
-        onClick={() => fileInputRef.current?.click()}
       >
         <input
           ref={fileInputRef}
@@ -143,11 +145,15 @@ Jane,Smith,Tech Inc,jane@tech.com,+1234567891,https://tech.com,Technology,Bangal
         <UiBox sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, textAlign: 'center' }}>
           <Upload size={32} color={dragActive ? 'primary.main' : 'text.secondary'} />
           <UiText variant="body1" weight="medium">
-            Drag & drop CSV file or click to browse
+            Import leads from CSV
           </UiText>
           <UiText variant="body2" color="text.secondary">
-            Max 10MB • Columns: first_name, last_name, company_name, email, phone, etc.
+            Up to 5 MB. Include a first_name column.
           </UiText>
+          <UiButton variant="contained" size="small" startIcon={<Upload size={16} />}
+            onClick={() => fileInputRef.current?.click()} disabled={importLoading}>
+            Choose CSV file
+          </UiButton>
           <UiButton 
             variant="outlined" 
             size="small" 
@@ -213,7 +219,7 @@ Jane,Smith,Tech Inc,jane@tech.com,+1234567891,https://tech.com,Technology,Bangal
       </UiBox>
 
       {/* Export Section */}
-      <UiBox sx={{ flex: 1, minWidth: 300, p: 3, border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
+      <UiBox sx={{ minWidth: 0, p: 3, border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
         <UiBox sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, textAlign: 'center' }}>
           <Download size={32} color="text.secondary" />
           <UiText variant="body1" weight="medium">

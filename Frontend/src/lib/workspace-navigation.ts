@@ -105,16 +105,23 @@ const NAV_GROUPS: NavigationGroup[] = [
         keywords: "pending review sign off",
       },
       { label: "Notifications", href: "/notifications", icon: Bell },
+    ],
+  },
+  {
+    title: "Healthcare",
+    items: [
       {
-        label: "Healthcare",
+        label: "KriyoHealth",
         href: "/healthcare",
         icon: Activity,
+        exact: true,
         children: [
           { label: "Overview", href: "/healthcare", icon: LayoutDashboard },
           { label: "Revenue & Exceptions", href: "/healthcare/revenue", icon: CircleAlert },
           { label: "Insurance & Claims", href: "/healthcare/insurance", icon: FileCheck2 },
           { label: "Procurement", href: "/healthcare/procurement", icon: FileCheck2 },
           { label: "Inventory Intelligence", href: "/healthcare/inventory", icon: BriefcaseBusiness },
+          { label: "Medical Assets", href: "/healthcare/assets", icon: Wrench },
           { label: "Data Import", href: "/healthcare/import", icon: Files },
           { label: "Reports", href: "/healthcare/reports", icon: ChartNoAxesColumn },
           { label: "Department Access", href: "/healthcare/settings", icon: ShieldCheck },
@@ -458,7 +465,7 @@ const NAV_GROUPS: NavigationGroup[] = [
     ],
   },
   {
-    title: "People & Compliance",
+    title: "Compliance & Documents",
     items: [
       {
         label: "Documents",
@@ -475,7 +482,7 @@ const NAV_GROUPS: NavigationGroup[] = [
       },
       { label: "Compliance", href: "/compliance", icon: ShieldCheck },
       {
-        label: "HR & Payroll",
+        label: "Driver Payroll",
         href: "/fleet/driver-salaries",
         icon: UsersRound,
         children: [
@@ -486,40 +493,25 @@ const NAV_GROUPS: NavigationGroup[] = [
           },
         ],
       },
+    ],
+  },
+  {
+    title: "People & HR",
+    items: [
       {
-        label: "People & HR",
+        label: "KriyoHR",
         href: "/hr/dashboard",
         icon: UsersRound,
         children: [
-          {
-            label: "HR dashboard",
-            href: "/hr/dashboard",
-            icon: LayoutDashboard,
-          },
+          { label: "HR dashboard", href: "/hr/dashboard", icon: LayoutDashboard },
           { label: "Attendance", href: "/hr/attendance", icon: Clock3 },
           { label: "Timesheets", href: "/hr/timesheets", icon: Clock3 },
           { label: "Overtime requests", href: "/hr/overtime", icon: Clock3 },
-          {
-            label: "Employee payroll",
-            href: "/hr/payroll",
-            icon: BriefcaseBusiness,
-          },
-          {
-            label: "Reimbursements",
-            href: "/hr/reimbursements",
-            icon: ReceiptIndianRupee,
-          },
+          { label: "Employee payroll", href: "/hr/payroll", icon: BriefcaseBusiness },
+          { label: "Reimbursements", href: "/hr/reimbursements", icon: ReceiptIndianRupee },
           { label: "Loans & advances", href: "/hr/loans", icon: CreditCard },
-          {
-            label: "Recruitment",
-            href: "/hr/recruitment",
-            icon: BriefcaseBusiness,
-          },
-          {
-            label: "Onboarding",
-            href: "/hr/onboarding",
-            icon: BriefcaseBusiness,
-          },
+          { label: "Recruitment", href: "/hr/recruitment", icon: BriefcaseBusiness },
+          { label: "Onboarding", href: "/hr/onboarding", icon: BriefcaseBusiness },
           { label: "Offboarding", href: "/hr/offboarding", icon: BriefcaseBusiness },
           { label: "KriyoConnect integration", href: "/hr/kriyoconnect", icon: Workflow },
           { label: "AI overview", href: "/hr/ai", icon: Workflow },
@@ -528,64 +520,20 @@ const NAV_GROUPS: NavigationGroup[] = [
           { label: "Training", href: "/hr/training", icon: BriefcaseBusiness },
           { label: "Forms", href: "/hr/forms", icon: Workflow },
           { label: "Employee assets", href: "/hr/assets", icon: FolderOpen },
-          {
-            label: "Tax declarations",
-            href: "/hr/tax-declarations",
-            icon: ReceiptIndianRupee,
-          },
-          {
-            label: "Performance reviews",
-            href: "/hr/performance",
-            icon: BriefcaseBusiness,
-          },
+          { label: "Tax declarations", href: "/hr/tax-declarations", icon: ReceiptIndianRupee },
+          { label: "Performance reviews", href: "/hr/performance", icon: BriefcaseBusiness },
           { label: "Goals & KPIs", href: "/hr/goals", icon: BriefcaseBusiness },
-          {
-            label: "Certifications",
-            href: "/hr/certifications",
-            icon: BriefcaseBusiness,
-          },
+          { label: "Certifications", href: "/hr/certifications", icon: BriefcaseBusiness },
           { label: "Surveys", href: "/hr/surveys", icon: BriefcaseBusiness },
-          {
-            label: "Employee documents",
-            href: "/hr/documents",
-            icon: FileCheck2,
-          },
-          {
-            label: "Announcements",
-            href: "/hr/announcements",
-            icon: BriefcaseBusiness,
-          },
-          {
-            label: "HR helpdesk",
-            href: "/hr/helpdesk",
-            icon: BriefcaseBusiness,
-          },
-          {
-            label: "Gate passes",
-            href: "/hr/gate-passes",
-            icon: BriefcaseBusiness,
-          },
-          {
-            label: "Grievances",
-            href: "/hr/grievances",
-            icon: BriefcaseBusiness,
-          },
+          { label: "Employee documents", href: "/hr/documents", icon: FileCheck2 },
+          { label: "Announcements", href: "/hr/announcements", icon: BriefcaseBusiness },
+          { label: "HR helpdesk", href: "/hr/helpdesk", icon: BriefcaseBusiness },
+          { label: "Gate passes", href: "/hr/gate-passes", icon: BriefcaseBusiness },
+          { label: "Grievances", href: "/hr/grievances", icon: BriefcaseBusiness },
           { label: "Leave & approvals", href: "/hr/leave", icon: CalendarDays },
-          {
-            label: "Holiday calendar",
-            href: "/hr/holidays",
-            icon: CalendarDays,
-          },
-          {
-            label: "Employee directory",
-            href: "/hr/employees",
-            icon: UsersRound,
-          },
-          {
-            label: "Departments & designations",
-            href: "/hr/organization",
-            icon: BriefcaseBusiness,
-          },
+          { label: "Holiday calendar", href: "/hr/holidays", icon: CalendarDays },
+          { label: "Employee directory", href: "/hr/employees", icon: UsersRound },
+          { label: "Departments & designations", href: "/hr/organization", icon: BriefcaseBusiness },
         ],
       },
     ],

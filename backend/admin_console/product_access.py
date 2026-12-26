@@ -29,7 +29,22 @@ def companies_product_access(tenant_plans):
     companies = defaultdict(dict)
     for tenant_id, product, enabled in CompanyProductAccess.objects.filter(tenant_id__in=tenant_plans).values_list("tenant_id", "product", "enabled"):
         companies[tenant_id][product] = enabled
-    return {tenant_id: resolve_product_access(plans[plan_id], companies[tenant_id]) for tenant_id, plan_id in tenant_plans.items()}
+    result = {
+        tenant_id: resolve_product_access(plans[plan_id], companies[tenant_id])
+        for tenant_id, plan_id in tenant_plans.items()
+    }
+    from .models import KriyoProductSubscription
+    from .standalone_products import standalone_subscription_access
+
+    for subscription in KriyoProductSubscription.objects.filter(
+        tenant_id__in=tenant_plans,
+        product=KriyoProduct.CRM,
+    ):
+        result[subscription.tenant_id][KriyoProduct.CRM] = {
+            "enabled": standalone_subscription_access(subscription),
+            "source": "product_subscription",
+        }
+    return result
 
 
 def company_product_access(tenant_id, plan_id):
@@ -53,6 +68,34 @@ PRODUCT_API_RULES = (
 )
 PRODUCT_API_RULES = tuple((re.compile(pattern), reads, writes) for pattern, reads, writes in PRODUCT_API_RULES)
 
+CRM_FEATURE_API_RULES = (
+    (r"/sales/campaigns/[^/]+/analytics", "sales_analytics"),
+    (r"/sales/ai/research/[^/]+", "ai_company_research"),
+    (r"/sales/companies/[^/]+/research", "ai_company_research"),
+    (r"/sales/leads/[^/]+/(?:qualify|score|rescore)", "ai_lead_scoring"),
+    (r"/sales/ai/generate-email", "ai_email_generation"),
+    (r"/sales/ai/assistant/chat", "ai_sales_assistant"),
+    (r"/sales/communications/(?:.*/track/(?:open|click)|track/reply)", "email_tracking"),
+    (r"/sales/settings(?:/.*)?", "crm_integrations"),
+    (r"/sales/agent(?:/.*)?", "ai_sales_assistant"),
+    (r"/sales/dashboard(?:/.*)?", "sales_analytics"),
+    (r"/sales/ai/discover(?:/.*)?", "ai_lead_discovery"),
+    (r"/sales/leads(?:/.*)?", "lead_management"),
+    (r"/sales/(?:contacts|companies)(?:/.*)?", "contact_management"),
+    (r"/sales/opportunities(?:/.*)?", "opportunity_management"),
+    (r"/sales/pipelines(?:/.*)?", "pipeline_management"),
+    (r"/sales/campaigns(?:/.*)?", "campaign_management"),
+    (r"/sales/automations(?:/.*)?", "campaign_automation"),
+    (r"/sales/webhooks/n8n", "campaign_automation"),
+    (r"/sales/(?:activities|lead-sources|tasks)(?:/.*)?", "lead_management"),
+    (r"/sales/(?:email-templates|suppression-list)(?:/.*)?", "campaign_management"),
+    (r"/sales/communications(?:/.*)?", "campaign_management"),
+)
+CRM_FEATURE_API_RULES = tuple(
+    (re.compile(pattern), feature)
+    for pattern, feature in CRM_FEATURE_API_RULES
+)
+
 
 def enforce_product_access(request, path, read_only):
     if not path.startswith("/api/v1/"):
@@ -67,6 +110,24 @@ def enforce_product_access(request, path, read_only):
             required = reads if read_only else writes if path != "/fleet/fuel" or request.method == "PUT" else set()
             if required and not any(access[product]["enabled"] for product in required):
                 raise PermissionDenied("This Kriyo product is disabled for your company.")
+            if KriyoProduct.CRM in reads and getattr(request, "tenant", None):
+                from .models import KriyoProductSubscription
+
+                product_subscription = KriyoProductSubscription.objects.filter(
+                    tenant=request.tenant,
+                    product=KriyoProduct.CRM,
+                ).first()
+                if product_subscription:
+                    feature = next(
+                        (feature for rule, feature in CRM_FEATURE_API_RULES if rule.fullmatch(path)),
+                        None,
+                    )
+                    if not feature:
+                        raise PermissionDenied("This CRM endpoint is not mapped to a product-plan feature.")
+                    from .services import entitlements_for
+
+                    if not entitlements_for(request.tenant)["features"].get(feature, {}).get("enabled", False):
+                        raise PermissionDenied("This CRM feature is not included in your product plan.")
             return
 
 

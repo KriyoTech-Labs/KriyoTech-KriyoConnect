@@ -272,6 +272,72 @@ def default_kriyohr_plan_catalog():
     ]
 
 
+class StandaloneProduct(models.TextChoices):
+    HEALTHCARE = "healthcare", "KriyoHealth"
+    CRM = "kriyocrm", "KriyoCRM"
+
+
+class KriyoProductPrice(models.Model):
+    """Standalone product pricing, separate from KriyoConnect plans."""
+
+    product = models.CharField(max_length=16, choices=StandaloneProduct.choices, unique=True)
+    plan_catalog = models.JSONField(default=list, blank=True)
+    currency = models.CharField(max_length=3, default="INR")
+    active = models.BooleanField(default=False)
+    revision = models.PositiveIntegerField(default=1)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class KriyoProductSubscription(models.Model):
+    """Independent subscription lifecycle for standalone Healthcare and CRM plans."""
+
+    class Status(models.TextChoices):
+        ONBOARDING = "ONBOARDING", "Awaiting payment"
+        TRIAL = "TRIAL", "Trial"
+        ACTIVE = "ACTIVE", "Active"
+        PAST_DUE = "PAST_DUE", "Past due"
+        GRACE_PERIOD = "GRACE_PERIOD", "Grace period"
+        SUSPENDED = "SUSPENDED", "Suspended"
+        CANCELLED = "CANCELLED", "Cancelled"
+        EXPIRED = "EXPIRED", "Expired"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "tenants.Tenant", on_delete=models.CASCADE, related_name="standalone_product_subscriptions",
+    )
+    product = models.CharField(max_length=16, choices=StandaloneProduct.choices)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ONBOARDING)
+    billing_cycle = models.CharField(
+        max_length=12, choices=Subscription.Cycle.choices, default=Subscription.Cycle.MONTHLY,
+    )
+    currency = models.CharField(max_length=3, default="INR")
+    price_amount = models.PositiveBigIntegerField(null=True, blank=True, help_text="Price snapshot in paise")
+    price_revision = models.PositiveIntegerField(null=True, blank=True)
+    plan_code = models.SlugField(max_length=30, blank=True)
+    plan_name = models.CharField(max_length=80, blank=True)
+    included_features = models.JSONField(default=list, blank=True)
+    starts_at = models.DateTimeField(null=True, blank=True)
+    current_period_end = models.DateTimeField(null=True, blank=True)
+    next_billing_at = models.DateTimeField(null=True, blank=True)
+    trial_ends_at = models.DateTimeField(null=True, blank=True)
+    grace_ends_at = models.DateTimeField(null=True, blank=True)
+    grant_reason = models.CharField(max_length=500, blank=True)
+    granted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="standalone_product_grants",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "product"], name="uniq_tenant_standalone_product_sub"),
+        ]
+
+
 class KriyoHRPrice(models.Model):
     """Standalone KriyoHR product price, separate from Connect plan prices."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -344,6 +410,14 @@ class Payment(models.Model):
     kriyohr_plan_name = models.CharField(max_length=80, blank=True)
     kriyohr_employee_limit = models.PositiveIntegerField(null=True, blank=True)
     kriyohr_price_revision = models.PositiveIntegerField(null=True, blank=True)
+    product_subscription = models.ForeignKey(
+        KriyoProductSubscription, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="payments",
+    )
+    product_plan_code = models.SlugField(max_length=30, blank=True)
+    product_plan_name = models.CharField(max_length=80, blank=True)
+    product_price_revision = models.PositiveIntegerField(null=True, blank=True)
+    product_included_features = models.JSONField(default=list, blank=True)
     razorpay_order_id = models.CharField(max_length=120, blank=True)
     razorpay_payment_id = models.CharField(max_length=120, blank=True)
     razorpay_signature = models.CharField(max_length=128, blank=True)

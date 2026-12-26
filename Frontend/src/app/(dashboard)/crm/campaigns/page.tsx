@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useContext, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Menu, MenuItem, Pagination, Stack, Tab, TablePagination, Tabs, TextField, Typography } from "@mui/material";
 import { Megaphone, MoreHorizontal, Plus } from "lucide-react";
 import { UiSelect, UiTable, UiTableBody, UiTableHead, UiTableRow, UiTd, UiTh } from "@/components/product-ui";
@@ -43,6 +43,7 @@ export default function CampaignsPage() {
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const listRequest = useRef(0);
   const [filters, setFilters] = useState({
     status: '',
     page: 1,
@@ -72,16 +73,18 @@ export default function CampaignsPage() {
   });
 
   const fetchCampaigns = useCallback(async () => {
+    const request = ++listRequest.current;
     setLoading(true);
     setError('');
     try {
       const res = await campaignsApi.list(filters.status as CampaignStatus | undefined, filters.page, filters.page_size);
+      if (request !== listRequest.current) return;
       setCampaigns(res.results);
       setTotalCount(res.count);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load campaigns');
+      if (request === listRequest.current) setError(e instanceof Error ? e.message : 'Failed to load campaigns');
     } finally {
-      setLoading(false);
+      if (request === listRequest.current) setLoading(false);
     }
   }, [filters]);
 
@@ -264,7 +267,7 @@ export default function CampaignsPage() {
                     {campaign.end_date && <Typography variant="caption" color="text.secondary">Ends {format(new Date(campaign.end_date), "MMM d, yyyy HH:mm")}</Typography>}
                   </UiTd>
                   <UiTd><Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
-                    <Button size="small" aria-label={`Analytics for ${campaign.name}`} onClick={() => handleViewCampaign(campaign)}>Analytics</Button>
+                    <Button size="small" aria-label={`Details for ${campaign.name}`} onClick={() => handleViewCampaign(campaign)}>Details</Button>
                     {writable && <>
                       <Button size="small" aria-label={`Edit ${campaign.name}`} onClick={() => openEditor(campaign)}>Edit</Button>
                       <IconButton size="small" aria-label={`More actions for ${campaign.name}`} aria-haspopup="menu"

@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { WorkspaceAccessContext } from "@/components/workspace-access-context";
 import { Avatar, Box, Chip, IconButton, Menu, MenuItem, Pagination, Stack } from "@mui/material";
 import { Building2, Edit, ExternalLink, MapPin, MoreHorizontal, Plus } from "lucide-react";
 import {
@@ -32,6 +33,8 @@ const statusColors: Record<string, "info" | "success" | "error" | "secondary"> =
 const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 
 export default function CompaniesPage() {
+  const access = useContext(WorkspaceAccessContext);
+  const writable = Boolean(access && access.workspace_writable !== false && access.role !== "AUDITOR");
   const [companies, setCompanies] = useState<Company[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -65,12 +68,13 @@ export default function CompaniesPage() {
   }, [fetchCompanies]);
 
   useEffect(() => {
+    if (!writable) return;
     const url = new URL(window.location.href);
     if (url.searchParams.get("new") !== "1") return;
     setShowCreateForm(true);
     url.searchParams.delete("new");
     window.history.replaceState(window.history.state, "", url);
-  }, []);
+  }, [writable]);
 
   const handleFilterChange = (key: "search" | "industry" | "relationship_status" | "city" | "state", value: string) => {
     setFilters(prev => ({ ...prev, [key]: value, page: 1 }));
@@ -135,10 +139,10 @@ export default function CompaniesPage() {
             <UiText color="text.secondary">Find accounts and prospects by industry, relationship or location.</UiText>
           </Box>
         </Stack>
-        <UiButton variant="contained" startIcon={<Plus size={16} />}
+        {writable && <UiButton variant="contained" startIcon={<Plus size={16} />}
           onClick={() => { setEditingCompany(null); setShowCreateForm(true); }}>
           Add Company
-        </UiButton>
+        </UiButton>}
       </Box>
 
       {error && <UiAlert className="rose" sx={{ mb: 2 }}>{error}</UiAlert>}
@@ -221,13 +225,13 @@ export default function CompaniesPage() {
           })}>
             <UiTableHead>
               <UiTableRow>
-                <UiTh>Company</UiTh><UiTh>Location</UiTh><UiTh>Relationship</UiTh><UiTh>Size and revenue</UiTh><UiTh>Actions</UiTh>
+                <UiTh>Company</UiTh><UiTh>Location</UiTh><UiTh>Relationship</UiTh><UiTh>Size and revenue</UiTh>{writable && <UiTh>Actions</UiTh>}
               </UiTableRow>
             </UiTableHead>
             <UiTableBody>
               {companies.length === 0 ? (
                 <UiTableRow>
-                  <UiTd colSpan={5} sx={{ textAlign: "center", py: 4 }}>
+                  <UiTd colSpan={writable ? 5 : 4} sx={{ textAlign: "center", py: 4 }}>
                     <UiText color="text.secondary">{loading ? "Loading companies…" : error ? "Companies could not be loaded." : hasFilters ? "No companies match these filters." : "No companies yet."}</UiText>
                   </UiTd>
                 </UiTableRow>
@@ -269,7 +273,7 @@ export default function CompaniesPage() {
                       {company.company_size || "—"}
                       {revenue && <UiText color="text.secondary">{revenue} annual revenue</UiText>}
                     </UiTd>
-                    <UiTd>
+                    {writable && <UiTd>
                       <Stack direction="row" spacing={0.5}>
                         <UiButton variant="text" size="small" startIcon={<Edit size={14} />}
                           onClick={() => { setEditingCompany(company); setShowCreateForm(true); }}>Edit</UiButton>
@@ -279,7 +283,7 @@ export default function CompaniesPage() {
                           <MoreHorizontal size={18} aria-hidden="true" />
                         </IconButton>
                       </Stack>
-                    </UiTd>
+                    </UiTd>}
                   </UiTableRow>
                 );
               })}
@@ -293,11 +297,11 @@ export default function CompaniesPage() {
         )}
       </Box>
 
-      <Menu anchorEl={menu?.anchor ?? null} open={Boolean(menu)} onClose={() => setMenu(null)}>
+      <Menu anchorEl={menu?.anchor ?? null} open={writable && Boolean(menu)} onClose={() => setMenu(null)}>
         <MenuItem onClick={() => { if (menu) void handleResearch(menu.company); setMenu(null); }}>Research</MenuItem>
         <MenuItem sx={{ color: "error.main" }} onClick={() => { if (menu) void handleArchive(menu.company); setMenu(null); }}>Archive</MenuItem>
       </Menu>
-      {showCreateForm && (
+      {writable && showCreateForm && (
         <CompanyDialog key={editingCompany?.id ?? "new"} company={editingCompany} industries={INDUSTRY_OPTIONS}
           statuses={RELATIONSHIP_STATUS_OPTIONS} onSave={editingCompany ? handleUpdate : handleCreate}
           onClose={() => { setShowCreateForm(false); setEditingCompany(null); }} />

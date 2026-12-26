@@ -4,6 +4,7 @@ from . import views
 from .reporting import Reports, ScheduleCollection, ScheduleDetail
 from .claim_views import (ClaimAccounts, ClaimDetail, Claims, ClaimsAging, ClaimSettlementDetail,
                           ClaimSettlements, Policies, Providers, VerifyPolicy)
+from .asset_views import AssetAlerts, AssetDetail, AssetOverview, AssetWorkOrderDetail, Assets, WorkOrders
 
 urlpatterns = [
     path("options", views.Options.as_view()),
@@ -30,5 +31,11 @@ urlpatterns = [
     path("insurance/claims/<uuid:pk>/settlements", ClaimSettlements.as_view()),
     path("insurance/claims/<uuid:pk>/settlements/<uuid:settlement_id>", ClaimSettlementDetail.as_view()),
     path("insurance/aging", ClaimsAging.as_view()),
+    path("assets", Assets.as_view()),
+    path("assets/<uuid:pk>", AssetDetail.as_view()),
+    path("assets/work-orders", WorkOrders.as_view()),
+    path("assets/work-orders/<uuid:pk>", AssetWorkOrderDetail.as_view()),
+    path("assets/overview", AssetOverview.as_view()),
+    path("assets/alerts", AssetAlerts.as_view()),
 ]
 

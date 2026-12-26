@@ -7,7 +7,7 @@ import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogT
 import { ArrowLeft, ArrowUpRight, CalendarPlus } from "lucide-react";
 import { WorkspaceAccessContext } from "@/components/workspace-access-context";
 import { canOpenWorkspacePage } from "@/lib/navigation-access";
-import { activitiesApi, companiesApi, contactsApi, leadsApi, opportunitiesApi, type Activity, type ActivityKind, type Company, type Contact, type Opportunity, type OpportunityStage } from "@/lib/crm-api";
+import { activitiesApi, companiesApi, contactsApi, leadsApi, opportunitiesApi, type Activity, type ActivityKind, type Contact, type Opportunity, type OpportunityStage } from "@/lib/crm-api";
 import { ContactDialog } from "../contacts/contact-dialog";
 import { OpportunityDialog } from "../opportunities/opportunity-dialog";
 import styles from "../dashboard.module.css";
@@ -125,21 +125,10 @@ export function CrmRecordDetail({ kind }: { kind: Kind }) {
   const [edit, setEdit] = useState<Editable[]>();
   const [editingContactId, setEditingContactId] = useState<string>();
   const [editingOpportunityId, setEditingOpportunityId] = useState<string>();
-  const [contactCompanies, setContactCompanies] = useState<Company[]>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const section = sections[kind];
   const record = loaded && loaded.id === id ? loaded.record : undefined;
   const entries = timeline && timeline.id === id ? timeline.entries : undefined;
-
-  useEffect(() => {
-    if (!editingContactId) return;
-    let active = true;
-    companiesApi.list({ page_size: 100 }).then(
-      ({ results }) => { if (active) setContactCompanies(results); },
-      () => { if (active) setContactCompanies([]); },
-    );
-    return () => { active = false; };
-  }, [editingContactId]);
 
   useEffect(() => {
     if (!id) return;
@@ -250,7 +239,7 @@ export function CrmRecordDetail({ kind }: { kind: Kind }) {
         </>
       )}
       {record?.contact && editingContactId === record.contact.id && (
-        <ContactDialog key={editingContactId} contact={record.contact} companies={contactCompanies}
+        <ContactDialog key={editingContactId} contact={record.contact}
           onClose={() => setEditingContactId(undefined)} onSave={async (data) => {
             await contactsApi.update(id, data);
             setEditingContactId(undefined);
