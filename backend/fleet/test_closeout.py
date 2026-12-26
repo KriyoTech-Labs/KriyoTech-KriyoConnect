@@ -1,4 +1,5 @@
 from decimal import Decimal
+from http import HTTPStatus
 from urllib.error import URLError
 
 import pytest
