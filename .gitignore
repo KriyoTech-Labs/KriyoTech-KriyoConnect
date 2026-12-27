@@ -27,6 +27,7 @@ celerybeat-schedule-*
 *.tsbuildinfo
 media/
 private_media/
+backend/private_contracts_documents/
 staticfiles/
 *.log
 .dev-runtime/

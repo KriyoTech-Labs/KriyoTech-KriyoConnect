@@ -98,7 +98,7 @@ export default function UsersPage() {
         throw new Error(data.error?.message || "Could not invite user.");
       formElement.reset();
       setMessage(
-        `Invitation created for ${data.email}. The invite link was sent through the configured email backend.`,
+        `Invitation created for ${data.email}. Email delivery status: ${data.delivery_status || "pending"}.`,
       );
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "Could not invite user.");

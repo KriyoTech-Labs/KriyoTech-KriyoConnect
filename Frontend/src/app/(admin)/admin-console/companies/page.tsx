@@ -109,7 +109,8 @@ const subscriptionStatuses = [
 export default function CompaniesPage() {
   const { t } = useLanguage();
   const { confirm } = useDialogs();
-  const showProducts = useAdminIdentity()?.role === "SUPER_ADMIN";
+  const adminRole = useAdminIdentity()?.role;
+  const showProducts = adminRole === "SUPER_ADMIN";
   const [results, setResults] = useState<{
     rows: Company[];
     page: number;
@@ -553,13 +554,23 @@ export default function CompaniesPage() {
             {t("Onboard and inspect customer workspaces.")}
           </UiText>
         </UiBox>
-        <UiButton
-          onClick={() => setShow(!show)}
-          className="flex items-center gap-2 rounded-lg bg-forest px-4 py-2.5 text-sm font-semibold text-white"
-        >
-          <Plus size={16} />
-          {t("Onboard company")}
-        </UiButton>
+        <UiBox className="flex flex-wrap items-center gap-3">
+          {(adminRole === "SUPER_ADMIN" || adminRole === "ADMIN") && (
+            <Link
+              href="/admin-console/companies-dashboard"
+              className="rounded-lg border border-line px-4 py-2.5 text-sm font-semibold text-forest"
+            >
+              {t("Companies Dashboard")}
+            </Link>
+          )}
+          <UiButton
+            onClick={() => setShow(!show)}
+            className="flex items-center gap-2 rounded-lg bg-forest px-4 py-2.5 text-sm font-semibold text-white"
+          >
+            <Plus size={16} />
+            {t("Onboard company")}
+          </UiButton>
+        </UiBox>
       </UiBox>
       {message && (
         <UiAlert

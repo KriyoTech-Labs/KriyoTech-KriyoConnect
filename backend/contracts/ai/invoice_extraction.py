@@ -98,7 +98,7 @@ class ExtractedInvoiceData:
         self.currency: Optional[str] = "INR"
         self.vendor_name: Optional[str] = None
         self.client_name: Optional[str] = None
-        "confidence_scores": Dict[str, float] = {}
+        self.confidence_scores: Dict[str, float] = {}
     
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary, excluding None values."""

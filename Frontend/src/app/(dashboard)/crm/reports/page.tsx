@@ -1,80 +1,243 @@
 "use client";
 
-import { useEffect, useState, type ComponentProps } from "react";
-import { Box, FormControl, InputLabel, MenuItem, Select, Typography } from "@mui/material";
-import { BarChart3, BriefcaseBusiness, Clock3, Target, TrendingUp, Trophy, Users } from "lucide-react";
-import { UiAlert } from "@/components/product-ui";
-import { DashboardMetrics, dashboardApi } from "@/lib/crm-api";
-import { CrmPage } from "../components/crm-page";
+import { useEffect, useState } from "react";
+import {
+  Alert,
+  Button,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Select,
+} from "@mui/material";
+import {
+  BarChart3,
+  BriefcaseBusiness,
+  CalendarDays,
+  Clock3,
+  Filter,
+  LineChart,
+  Target,
+  TrendingUp,
+  Trophy,
+  Users,
+} from "lucide-react";
+import { UiTab, UiTabList, UiTabPanel, UiTabs } from "@/components/product-ui";
+import { dashboardApi, type DashboardMetrics } from "@/lib/crm-api";
 import { FunnelChart } from "../components/FunnelChart";
 import { LeadsChart } from "../components/LeadsChart";
-import { MetricCard } from "../components/MetricCard";
 import { PerformanceChart } from "../components/PerformanceChart";
 import { PipelineChart } from "../components/PipelineChart";
 import { SourcesChart } from "../components/SourcesChart";
+import styles from "./reports.module.css";
 
-const currency = (value?: string | null) =>
-  `₹${Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+const numbers = new Intl.NumberFormat("en-IN");
+const money = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 0,
+});
+const currency = (value: string | null) =>
+  value === null ? "—" : money.format(Number(value));
 
 export default function CrmReportsPage() {
-  const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
-  const [error, setError] = useState("");
+  const [metrics, setMetrics] = useState<DashboardMetrics>();
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [days, setDays] = useState(30);
 
   useEffect(() => {
     let active = true;
-    dashboardApi.metrics()
-      .then((result) => active && setMetrics(result))
-      .catch((reason: unknown) => active && setError(reason instanceof Error ? reason.message : "Could not load sales metrics."));
+    setError(false);
+    void dashboardApi.metrics().then(
+      (result) => {
+        if (active) setMetrics(result);
+      },
+      () => {
+        if (active) setError(true);
+      },
+    );
     return () => {
       active = false;
     };
-  }, []);
+  }, [attempt]);
 
-  const stats: ComponentProps<typeof MetricCard>[] = [
-    { title: "Total leads", value: metrics?.total_leads ?? "—", icon: Users, color: "primary", trend: metrics ? `${metrics.new_leads} new leads` : undefined },
-    { title: "Qualified", value: metrics?.qualified_leads ?? "—", icon: Target, color: "success", trend: metrics ? `${Math.round(metrics.qualified_leads / (metrics.total_leads || 1) * 100)}% of total` : undefined },
-    { title: "Open pipeline", value: metrics ? currency(metrics.pipeline_value) : "—", icon: BriefcaseBusiness, color: "info", trend: metrics ? `${metrics.active_opportunities} opportunities` : undefined },
-    { title: "Conversion rate", value: metrics ? `${metrics.conversion_rate}%` : "—", icon: TrendingUp, color: "warning", trend: metrics ? `${metrics.won_deals} deals won` : undefined },
-    { title: "Won deals", value: metrics?.won_deals ?? "—", icon: Trophy, color: "success", trend: metrics ? `${currency(metrics.avg_deal_size)} avg. deal` : undefined },
-    { title: "Tasks due", value: metrics?.upcoming_tasks ?? "—", icon: Clock3, color: "primary" },
+  const stats = [
+    {
+      title: "Total leads",
+      value: metrics?.total_leads,
+      icon: Users,
+      tone: "green",
+      detail: metrics && `${numbers.format(metrics.new_leads)} new leads`,
+    },
+    {
+      title: "Qualified leads",
+      value: metrics?.qualified_leads,
+      icon: Target,
+      tone: "teal",
+      detail:
+        metrics && metrics.total_leads > 0
+          ? `${Math.round((metrics.qualified_leads / metrics.total_leads) * 100)}% of all leads`
+          : undefined,
+    },
+    {
+      title: "Conversion rate",
+      value: metrics && `${metrics.conversion_rate}%`,
+      icon: TrendingUp,
+      tone: "blue",
+    },
+    {
+      title: "Won deals",
+      value: metrics?.won_deals,
+      icon: Trophy,
+      tone: "amber",
+      detail:
+        metrics?.avg_deal_size != null
+          ? `${currency(metrics.avg_deal_size)} average deal`
+          : undefined,
+    },
+    {
+      title: "Open tasks",
+      value: metrics?.upcoming_tasks,
+      icon: Clock3,
+      tone: "green",
+      detail:
+        metrics?.overdue_tasks != null
+          ? `${numbers.format(metrics.overdue_tasks)} overdue`
+          : undefined,
+    },
   ];
 
   return (
-    <CrmPage title="Reports & analytics" icon={BarChart3} description="Track lead quality, pipeline health, and sales performance.">
-      {error && <UiAlert className="rose" sx={{ mb: 2 }}>{error}</UiAlert>}
-      <Box component="section" aria-labelledby="crm-report-overview" sx={{ mb: 3 }}>
-        <Typography component="h2" variant="subtitle1" id="crm-report-overview" sx={{ mb: 1, fontWeight: 700 }}>Workspace overview</Typography>
-        <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))", xl: "repeat(6, minmax(0, 1fr))" } }}>
-          {stats.map((stat) => <MetricCard key={stat.title} {...stat} />)}
-        </Box>
-      </Box>
-      <Box component="section" aria-labelledby="crm-report-trends" sx={{ mb: 3 }}>
-        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 1.5, mb: 1.5 }}>
-          <Box>
-            <Typography component="h2" id="crm-report-trends" variant="subtitle1" sx={{ fontWeight: 700 }}>Sales trends</Typography>
-            <Typography variant="body2" color="text.secondary">Lead and opportunity activity over the selected period.</Typography>
-          </Box>
-          <FormControl size="small" sx={{ minWidth: 155 }}>
-            <InputLabel id="crm-report-period-label">Trend period</InputLabel>
-            <Select labelId="crm-report-period-label" label="Trend period" value={days} onChange={(event) => setDays(Number(event.target.value))}>
-              {[7, 30, 90].map((period) => <MenuItem key={period} value={period}>Last {period} days</MenuItem>)}
-            </Select>
-          </FormControl>
-        </Box>
-        <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "repeat(2, minmax(0, 1fr))" } }}>
-          <LeadsChart dateRange={days} showDetails />
-          <PipelineChart dateRange={days} showDetails />
-        </Box>
-      </Box>
-      <Box component="section" aria-labelledby="crm-report-breakdown">
-        <Typography component="h2" id="crm-report-breakdown" variant="subtitle1" sx={{ mb: 1.5, fontWeight: 700 }}>Sales breakdown</Typography>
-        <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "repeat(2, minmax(0, 1fr))" } }}>
-          <FunnelChart />
-          <SourcesChart />
-          <Box sx={{ gridColumn: "1 / -1", minWidth: 0 }}><PerformanceChart /></Box>
-        </Box>
-      </Box>
-    </CrmPage>
+    <main className={styles.page}>
+      <header className={styles.hero}>
+        <div className={styles.heading}>
+          <span className={styles.heroIcon}>
+            <BarChart3 size={24} aria-hidden="true" />
+          </span>
+          <div>
+            <h1>Reports &amp; analytics</h1>
+            <p>Track lead conversion, pipeline value and team performance.</p>
+          </div>
+        </div>
+        <dl className={styles.pipeline} aria-busy={!metrics && !error}>
+          <dt>
+            <BriefcaseBusiness size={16} aria-hidden="true" /> Open pipeline
+          </dt>
+          <dd>{metrics ? currency(metrics.pipeline_value) : "—"}</dd>
+          {metrics && (
+            <dd className={styles.pipelineDetail}>
+              {numbers.format(metrics.active_opportunities)} open{" "}
+              {metrics.active_opportunities === 1
+                ? "opportunity"
+                : "opportunities"}
+            </dd>
+          )}
+        </dl>
+      </header>
+
+      <section
+        className={styles.overview}
+        aria-labelledby="crm-report-overview"
+        aria-busy={!metrics && !error}
+      >
+        <h2 id="crm-report-overview">Workspace overview</h2>
+        {error && (
+          <Alert
+            severity="error"
+            action={
+              <Button
+                color="inherit"
+                onClick={() => setAttempt((value) => value + 1)}
+              >
+                Retry
+              </Button>
+            }
+          >
+            Could not load the workspace overview.
+          </Alert>
+        )}
+        <dl className={styles.metrics}>
+          {stats.map(({ title, value, icon: Icon, tone, detail }) => (
+            <div key={title} className={styles.metric}>
+              <dt>
+                {title}
+                <Icon
+                  className={styles.metricIcon}
+                  data-tone={tone}
+                  size={34}
+                  aria-hidden="true"
+                />
+              </dt>
+              <dd className={styles.metricValue}>
+                {typeof value === "number"
+                  ? numbers.format(value)
+                  : (value ?? "—")}
+              </dd>
+              {detail && <dd className={styles.metricDetail}>{detail}</dd>}
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <UiTabs defaultValue="trends" className={styles.reports}>
+        <UiTabList className={styles.navigation} aria-label="Report views">
+          <UiTab value="trends">
+            <LineChart size={17} aria-hidden="true" /> Sales trends
+          </UiTab>
+          <UiTab value="leads">
+            <Filter size={17} aria-hidden="true" /> Funnel &amp; sources
+          </UiTab>
+          <UiTab value="team">
+            <Users size={17} aria-hidden="true" /> Team performance
+          </UiTab>
+        </UiTabList>
+
+        <UiTabPanel value="trends" className={styles.reportPanel}>
+          <header className={styles.panelHeader}>
+            <div>
+              <h2>Lead and revenue trends</h2>
+              <p>The period applies to lead activity and won revenue.</p>
+            </div>
+            <div className={styles.period}>
+              <CalendarDays size={18} aria-hidden="true" />
+              <FormControl size="small" sx={{ minWidth: 148 }}>
+                <InputLabel id="crm-report-period-label">
+                  Trend period
+                </InputLabel>
+                <Select
+                  labelId="crm-report-period-label"
+                  label="Trend period"
+                  value={days}
+                  onChange={(event) => setDays(Number(event.target.value))}
+                >
+                  {[7, 30, 90].map((period) => (
+                    <MenuItem key={period} value={period}>
+                      Last {period} days
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </div>
+          </header>
+          <div className={styles.chartGrid}>
+            <LeadsChart dateRange={days} showDetails />
+            <PipelineChart dateRange={days} showDetails />
+          </div>
+        </UiTabPanel>
+
+        <UiTabPanel value="leads" className={styles.reportPanel}>
+          <div className={styles.chartGrid}>
+            <FunnelChart />
+            <SourcesChart />
+          </div>
+        </UiTabPanel>
+
+        <UiTabPanel value="team" className={styles.reportPanel}>
+          <div className={styles.chartGrid} data-single="true">
+            <PerformanceChart />
+          </div>
+        </UiTabPanel>
+      </UiTabs>
+    </main>
   );
 }

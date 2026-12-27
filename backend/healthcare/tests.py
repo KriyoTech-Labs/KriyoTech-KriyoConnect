@@ -336,6 +336,8 @@ def test_medical_asset_register_scope_and_work_order(workspace):
     response = owner.post(URL + "assets", body, format="json")
     assert response.status_code == 201, response.data
     asset_id = response.data["id"]
+    duplicate = owner.post(URL + "assets", {**body, "asset_tag": "TAG-DUPLICATE"}, format="json")
+    assert duplicate.status_code == 400
     assert owner.get(URL + "assets").data["count"] == 1
     overview = owner.get(URL + "assets/overview").data
     assert overview["assets"] == 1
@@ -370,7 +372,8 @@ def test_medical_asset_register_scope_and_work_order(workspace):
                                   "completed_date": today.isoformat(), "expenditure": "125.50"},
                        format="json").status_code == 400
     completed = owner.patch(work_url, {"version": 2, "status": "COMPLETED",
-                                       "completed_date": today.isoformat(), "expenditure": "125.50"},
+                                       "completed_date": today.isoformat(), "expenditure": "125.50",
+                                       "next_due_date": (today + timedelta(days=60)).isoformat()},
                             format="json")
     assert completed.status_code == 200, completed.data
     assert (completed.data["status"], completed.data["version"], completed.data["expenditure"]) == (
@@ -383,6 +386,8 @@ def test_medical_asset_register_scope_and_work_order(workspace):
     overview = owner.get(URL + "assets/overview").data
     assert overview["open_work_orders"] == 0
     assert overview["maintenance_expenditure"] == "125.50"
+    assert overview["overdue_schedules"] == 0
+    assert "MAINTENANCE" not in {row["kind"] for row in owner.get(URL + "assets/alerts?days=30").data["results"]}
 
     other = Tenant.objects.create(name="Other asset tenant", workspace_key="other-assets")
     other_owner, _ = client_for(other, "OWNER")

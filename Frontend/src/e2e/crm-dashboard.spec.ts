@@ -599,25 +599,94 @@ test("reviews and logs activities and edits and completes tasks on mobile", asyn
   await expectNoPageOverflow(page);
 });
 
-test("changes report trend periods and edits a stage in CRM settings", async ({ api, page }) => {
+test("filters CRM tasks across views and creates a follow-up from a linked record", async ({ api, page }) => {
+  api.reply("/auth/me", access);
+  api.reply("/sales/tasks", { id: "linked-task" }, { method: "POST", status: 201 });
+  const overdue = { id: "past", title: "Call the buyer", type: "CALL", priority: "HIGH", due_at: "2020-01-02T08:00:00Z", completed_at: null };
+  const upcoming = { id: "next", title: "Send a proposal", type: "PROPOSAL", priority: "MEDIUM", due_at: null, completed_at: null };
+  const completed = { id: "done", title: "Confirm the quote", type: "EMAIL", priority: "LOW", due_at: null, completed_at: "2020-01-03T08:00:00Z" };
+  await page.route("**/api/v1/sales/tasks?*", async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const results = [overdue, upcoming, completed].filter((task) =>
+      Boolean(task.completed_at) === (query.get("status") === "completed") &&
+      (!query.has("due_before") || (task.due_at && task.due_at <= query.get("due_before")!)) &&
+      (!query.has("type") || task.type === query.get("type")) &&
+      (!query.has("priority") || task.priority === query.get("priority")) &&
+      task.title.toLowerCase().includes(query.get("search")?.toLowerCase() ?? ""),
+    );
+    await route.fulfill({ json: { count: results.length, results: results.slice(0, Number(query.get("page_size"))) } });
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem("kriyopay_access", "workspace-access");
+    localStorage.setItem("kriyopay_workspace", "example-logistics");
+  });
+  await page.setViewportSize({ width: 2200, height: 1000 });
+  await page.goto("/crm/tasks?new=1&lead=lead-1&type=CALL");
+  const taskEditor = page.getByRole("dialog", { name: "New task" });
+  await taskEditor.getByRole("textbox", { name: "Title" }).fill("Follow up on the quote");
+  const save = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname.endsWith("/sales/tasks"));
+  await taskEditor.getByRole("button", { name: "Save task" }).click();
+  expect((await save).postDataJSON()).toMatchObject({ title: "Follow up on the quote", type: "CALL", lead: "lead-1" });
+  await expect(taskEditor).toBeHidden();
+
+  const views = page.getByRole("group", { name: "Task views" });
+  const list = page.getByRole("region", { name: "Task list" });
+  await expect(views.getByRole("button", { name: "Open 2" })).toHaveAttribute("aria-pressed", "true");
+  await expect(list.getByText(upcoming.title)).toBeVisible();
+  const pageWidth = await page.locator("#workspace-content main").evaluate((main) => main.getBoundingClientRect().width);
+  expect(pageWidth).toBeGreaterThan(2000);
+  await expectNoPageOverflow(page);
+  await views.getByRole("button", { name: "Overdue 1" }).click();
+  await expect(list.getByText(overdue.title)).toBeVisible();
+  await expect(list.getByText(upcoming.title)).toHaveCount(0);
+  await list.getByRole("combobox", { name: "Type", exact: true }).selectOption("CALL");
+  await list.getByRole("combobox", { name: "Priority", exact: true }).selectOption("HIGH");
+  await list.getByRole("searchbox", { name: "Search tasks" }).fill("missing");
+  await expect(list.getByText("No tasks match these filters")).toBeVisible();
+  await list.getByRole("button", { name: "Clear filters" }).click();
+  await expect(list.getByText(overdue.title)).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await views.getByRole("button", { name: "Completed 1" }).click();
+  await expect(list.getByText(completed.title)).toBeVisible();
+  await expect(list.getByRole("button", { name: `Complete ${completed.title}` })).toHaveCount(0);
+  await expectNoPageOverflow(page);
+});
+
+test("uses the full reports workspace, switches report views and edits a stage in CRM settings", async ({ api, page }) => {
   test.setTimeout(180_000);
   api.reply("/auth/login", { account_type: "WORKSPACE", browser_session: true, access: "workspace-access" }, { method: "POST" });
   api.reply("/auth/refresh", { access: "workspace-access" }, { method: "POST" });
   api.reply("/auth/me", access);
   api.reply("/sales/dashboard", { total_leads: 21, qualified_leads: 8, pipeline_value: "120000", active_opportunities: 4, upcoming_tasks: 2, conversion_rate: 14.29, won_deals: 3, new_leads: 4 });
-  api.reply("/sales/dashboard/timeseries", { leads_over_time: [], deals_won_over_time: [] });
-  for (const path of ["funnel", "pipeline", "sources", "performance"]) api.reply(`/sales/dashboard/${path}`, []);
+  await page.route("**/api/v1/sales/dashboard/timeseries?*", async (route) => {
+    const period = new URL(route.request().url()).searchParams.get("days");
+    await route.fulfill({ json: {
+      leads_over_time: period === "7" ? [] : [{ date: "2027-01-01", count: 2 }, { date: "2027-01-02", count: 5 }, { date: "2027-01-03", count: 3 }],
+      deals_won_over_time: [],
+    } });
+  });
+  api.reply("/sales/dashboard/pipeline", []);
+  api.reply("/sales/dashboard/funnel", [{ stage: "Total Leads", count: 21, rate: 100 }, { stage: "Qualified", count: 8, rate: 38.1 }]);
+  api.reply("/sales/dashboard/sources", [{ source: "Referral", count: 12, qualified: 6, converted: 3, conversion_rate: 25 }]);
+  api.reply("/sales/dashboard/performance", [{ user_id: "rep-1", user_name: "Maya Shah", leads_created: 12, leads_qualified: 6, opportunities_created: 4, deals_won: 3, revenue_won: "120000", activities_count: 16 }]);
   api.reply("/sales/settings", {
     pipelines: [{ id: "pipeline-1", name: "Regional sales", is_default: true, stages: [{ id: "stage-1", name: "NEW", probability: 10, order: 10 }] }],
     lead_sources: [{ id: "source-1", name: "Referral", category: "Partner" }], email_templates: [],
     agent_config: { enabled: true, discovery_enabled: true, research_enabled: true },
   });
   api.reply("/sales/pipelines/pipeline-1/stages/stage-1", { id: "stage-1" }, { method: "PATCH" });
+  await page.setViewportSize({ width: 2200, height: 1000 });
   await page.goto("/login?next=/crm/reports");
   await page.locator('input[name="email"]').fill(ownerEmail, { timeout: 60_000 });
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole("button", { name: "Sign in to your workspace" }).click();
   await expect(page.getByRole("region", { name: "Workspace overview" })).toContainText("Total leads", { timeout: 75_000 });
+  await expect(page.getByText("₹1,20,000", { exact: true })).toBeVisible();
+  await expect(page.getByText("10 total leads", { exact: true })).toBeVisible();
+  const reportWidth = await page.locator("#workspace-content main").evaluate((main) => main.getBoundingClientRect().width);
+  expect(reportWidth).toBeGreaterThan(2000);
+  await expectNoPageOverflow(page);
   const trend = page.waitForRequest((request) => {
     const url = new URL(request.url());
     return url.pathname.endsWith("/sales/dashboard/timeseries") && url.searchParams.get("days") === "7";
@@ -625,9 +694,19 @@ test("changes report trend periods and edits a stage in CRM settings", async ({ 
   await page.getByRole("combobox", { name: /Trend period/ }).click();
   await page.getByRole("option", { name: "Last 7 days" }).click();
   await trend;
+  await expect(page.getByText("No leads created in this period.")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("tab", { name: "By pipeline" }).click();
   await expect(page.getByRole("tabpanel", { name: "By pipeline" })).toContainText("No pipelines configured");
+  await expectNoPageOverflow(page);
+  const reportTabs = page.getByRole("tablist", { name: "Report views" });
+  await reportTabs.getByRole("tab", { name: "Funnel & sources" }).click();
+  await expect(page.getByRole("heading", { name: "Conversion funnel" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Lead Sources" })).toBeVisible();
+  await expectNoPageOverflow(page);
+  await reportTabs.getByRole("tab", { name: "Team performance" }).click();
+  await page.getByRole("tab", { name: "Leaderboard" }).click();
+  await expect(page.getByRole("cell", { name: "Maya Shah" })).toBeVisible();
   await expectNoPageOverflow(page);
 
   await page.goto("/crm/settings");

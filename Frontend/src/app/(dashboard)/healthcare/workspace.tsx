@@ -1,12 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import { CalendarClock, CircleAlert, ClipboardList, HeartPulse, Wallet } from "lucide-react";
 import { cloneElement, useContext, useEffect, useId, useState, type FormEvent, type ReactElement, type ReactNode } from "react";
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { UiAlert, UiButton, UiCard, UiCardContent, UiH1, UiH2, UiInput, UiSelect } from "@/components/product-ui";
+import { UiAlert, UiButton, UiH2, UiInput, UiSelect } from "@/components/product-ui";
 import { WorkspaceAccessContext } from "@/components/workspace-access-context";
 import { activeBranchId, apiFetch } from "@/lib/api";
 import { canOpenWorkspacePage } from "@/lib/navigation-access";
+import { OverviewContent, OverviewHeader, type Overview } from "./overview";
+import overviewStyles from "./overview.module.css";
+import assetStyles from "./assets.module.css";
+import revenueStyles from "./revenue.module.css";
+import { WorkspacePanel as UiCard, WorkspacePanelBody as UiCardContent } from "./workspace-panel";
 
 export type Section = "overview" | "revenue" | "procurement" | "inventory" | "assets" | "import" | "reports" | "settings";
 const titles: Record<Section, string> = {
@@ -64,7 +69,8 @@ type Schedule = { id: number; report: string; interval_days: number; next_run: s
 type DepartmentGrant = { branch: string; department: string };
 type DepartmentMember = { id: string; email: string; role: string; restricted: boolean; grants: DepartmentGrant[] };
 type Rule = { id: number; code: string; kind: string; source: string; effective_date: string; tolerance: string; severity: string; enabled: boolean };
-type Invoice = { id: string; number: string; date: string; department: string; purchase_order: string; amount: string; reconciliation: string | null };
+type Invoice = { id: string; number: string; date: string; department: string; purchase_order: string; amount: string;
+  reconciliation: string | null; contract_number?: string };
 type InvoiceCandidate = { id: string; invoice_number: string; supplier_name: string };
 type Inventory = {
   valuation: string; expired_count: number; expiring_count: number; low_count: number;
@@ -74,15 +80,6 @@ type Inventory = {
 type StockChoices = {
   locations: { id: string; name: string; location_type: string; parent_id: string; parent__parent_id: string }[];
   items: { id: string; name: string; code: string }[];
-};
-type Overview = {
-  revenue?: Record<string, string>;
-  procurement?: Record<string, string>;
-  inventory?: Record<string, string | number>;
-  trend?: { month: string; billed: string }[];
-  procurement_trend?: { month: string; invoiced: string }[];
-  alerts?: Exception[];
-  activity?: { exception_id: string; status: string; created_at: string }[];
 };
 type MedicalAsset = {
   id: string;
@@ -98,6 +95,9 @@ type MedicalAsset = {
   purchase_value: string;
   warranty_end: string | null;
   amc_end: string | null;
+  amc_version: number;
+  amc_contract: string | null;
+  amc: { contract_number: string; coverage: string; supplier: string; expiry_date: string } | null;
   next_maintenance: string | null;
   next_calibration: string | null;
   status: string;
@@ -141,7 +141,16 @@ export async function healthcare(path: string, init: RequestInit = {}) {
   const response = await apiFetch(`/healthcare/${path}`, { cache: "no-store", ...init });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
+    if (Array.isArray(body?.contract_checks)) {
+      const findings = body.contract_checks.filter((row: { status: string }) => row.status === "FAIL");
+      throw new Error(findings.map((row: { message?: string; expected?: string; actual?: string }) =>
+        `${row.message || "Contract check failed."}${row.expected ? ` Expected ${row.expected}; received ${row.actual || "none"}.` : ""}`)
+        .join(" ") || "The contract does not cover this invoice.");
+    }
     const message = body?.detail ?? body?.branch ?? body?.non_field_errors ?? body;
+    if (Array.isArray(message) && message.every((part: unknown) => typeof part === "string")) {
+      throw new Error(message.join(" "));
+    }
     throw new Error(typeof message === "string" ? message : message ? JSON.stringify(message) : `Request failed (${response.status}).`);
   }
   return response;
@@ -176,7 +185,8 @@ export function Field({ label: title, children }: {
 function TextField({ name, title, type = "text", required = false, pattern }: {
   name: string; title: string; type?: string; required?: boolean; pattern?: string;
 }) {
-  return <Field label={title}><UiInput name={name} type={type} required={required} pattern={pattern} /></Field>;
+  return <Field label={title}><UiInput name={name} type={type} required={required} pattern={pattern}
+    step={type === "number" ? "0.01" : undefined} min={type === "number" ? "0" : undefined} /></Field>;
 }
 
 export function Table({ headings, rows }: { headings: string[]; rows: ReactNode[][] }) {
@@ -236,36 +246,54 @@ export function Load<T>({ state, children }: { state: { data?: T; error?: string
 function Metrics({ values, currency }: { values: Record<string, number | string>; currency: string }) {
   const formatter = new Intl.NumberFormat(undefined, { style: "currency", currency: /^[A-Z]{3}$/.test(currency) ? currency : "INR" });
   const countNames = new Set(["assets", "out_of_service", "overdue_schedules", "open_work_orders", "expiring_count", "expired_count", "low_count"]);
-  return <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{Object.entries(values).map(([key, value]) =>
-    <UiCard key={key}><UiCardContent><p className="text-sm">{metricNames[key] ?? label(key)}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums">{key.endsWith("_count") || countNames.has(key) ? value : formatter.format(Number(value))}</p>
-    </UiCardContent></UiCard>)}</div>;
+  return <div className={overviewStyles.metrics}>{Object.entries(values).map(([key, value]) =>
+    <div className={overviewStyles.metric} key={key}>
+      <span className={overviewStyles.metricIcon} data-tone={key.includes("expired") || key.includes("low") ? "amber" : "green"}>
+        {key.endsWith("_count") ? <CircleAlert size={18} aria-hidden="true" /> : <Wallet size={18} aria-hidden="true" />}
+      </span>
+      <dl><dt>{metricNames[key] ?? label(key)}</dt>
+        <dd>{key.endsWith("_count") || countNames.has(key) ? value : formatter.format(Number(value))}</dd>
+      </dl>
+    </div>)}</div>;
 }
 
-function Trends({ data }: { data: Overview }) {
-  const months = new Map<string, { month: string; billed?: number; invoiced?: number }>();
-  data.trend?.forEach(({ month, billed }) => months.set(month, { month, billed: Number(billed) }));
-  data.procurement_trend?.forEach(({ month, invoiced }) => months.set(month, { ...months.get(month), month, invoiced: Number(invoiced) }));
-  if (!months.size) return null;
-  const rows = [...months.values()].sort((left, right) => left.month.localeCompare(right.month));
-  return <UiCard><UiCardContent className="space-y-3">
-    <UiH2>Revenue and supplier invoices by month</UiH2>
-    <div className="h-64" role="img" aria-label="Monthly billed revenue and supplier invoice totals">
-      <ResponsiveContainer width="100%" height="100%"><BarChart data={rows}>
-        <CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="month" tickFormatter={(month: string) => month.slice(0, 7)} />
-        <YAxis /><Tooltip /><Legend />
-        {data.trend && <Bar dataKey="billed" name="Billed revenue" fill="#157e75" />}
-        {data.procurement_trend && <Bar dataKey="invoiced" name="Supplier invoices" fill="#6863aa" />}
-      </BarChart></ResponsiveContainer>
-    </div>
-    <details><summary>View monthly amounts</summary><Table headings={["Month", "Billed revenue", "Supplier invoices"]}
-      rows={rows.map((row) => [row.month.slice(0, 7), row.billed ?? "—", row.invoiced ?? "—"])} /></details>
-  </UiCardContent></UiCard>;
+function AssetMetrics({ data, currency }: { data: AssetOverview; currency: string }) {
+  const formatter = new Intl.NumberFormat(undefined, { style: "currency", currency: /^[A-Z]{3}$/.test(currency) ? currency : "INR" });
+  const figures = [
+    ["Registered assets", data.assets, HeartPulse, "green"],
+    ["Out of service", data.out_of_service, CircleAlert, "amber"],
+    ["Overdue schedules", data.overdue_schedules, CalendarClock, "amber"],
+    ["Open work orders", data.open_work_orders, ClipboardList, "blue"],
+    ["Maintenance expenditure", formatter.format(Number(data.maintenance_expenditure)), Wallet, "green"],
+  ] as const;
+  return <div className={`${overviewStyles.metrics} ${assetStyles.metrics}`}>{figures.map(([title, value, Icon, tone]) =>
+    <div className={overviewStyles.metric} key={title}>
+      <span className={overviewStyles.metricIcon} data-tone={tone}><Icon size={18} aria-hidden="true" /></span>
+      <dl><dt>{title}</dt><dd>{value}</dd></dl>
+    </div>)}</div>;
+}
+
+function AssetStatus({ children, status }: { children: ReactNode; status: string }) {
+  const tone = ["OVERDUE", "EXPIRED", "OUT_OF_SERVICE"].includes(status) ? "red"
+    : ["DUE", "IN_PROGRESS"].includes(status) ? "amber"
+      : ["RETIRED", "CANCELLED", "OPEN"].includes(status) ? "neutral" : "green";
+  return <span className={assetStyles.pill} data-tone={tone}>{children}</span>;
+}
+
+function revenueMoney(value: string, currency: string) {
+  return new Intl.NumberFormat(undefined, { style: "currency", currency: /^[A-Z]{3}$/.test(currency) ? currency : "INR" })
+    .format(Number(value));
+}
+
+function ReviewTag({ value }: { value: string }) {
+  const tone = value === "HIGH" || value === "DETECTED" ? "amber" : ["RECOVERED", "CLOSED"].includes(value) ? "green" : "neutral";
+  return <span className={revenueStyles.tag} data-tone={tone}>{label(value)}</span>;
 }
 
 export function HealthcareWorkspace({ section }: { section: Section }) {
   const access = useContext(WorkspaceAccessContext);
   const writable = access?.workspace_writable !== false;
+  const assetWritable = writable && ["OWNER", "FINANCE", "STORE"].includes(access?.role ?? "");
   const allowed = canOpenWorkspacePage(section === "overview" ? "/healthcare" : `/healthcare/${section}`, access);
   const [branch, setBranch] = useState(() => activeBranchId());
   const [filters, setFilters] = useState<Record<string, string>>({});
@@ -274,8 +302,19 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
   const [days, setDays] = useState("30");
   const [assetAlertDays, setAssetAlertDays] = useState("30");
   const [assetAlertPage, setAssetAlertPage] = useState(1);
+  const [assetPage, setAssetPage] = useState(1);
+  const [workOrderPage, setWorkOrderPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [selected, select] = useState("");
+  useEffect(() => {
+    if (section !== "revenue" || !selected) return;
+    const review = document.getElementById("revenue-review");
+    if (!review) return;
+    const top = review.getBoundingClientRect().top;
+    if (window.matchMedia("(max-width: 1150px)").matches || top < 84 || top > window.innerHeight - 100) {
+      review.scrollIntoView({ block: "start" });
+    }
+  }, [section, selected]);
   const [site, setSite] = useState("");
   const [supplierSearch, setSupplierSearch] = useState("");
   const [reportChoice, setReportChoice] = useState("");
@@ -308,9 +347,9 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
   const inventory = useData<Inventory>(allowed && section === "inventory" ? `inventory?${branchQuery}&days=${days}` : null, revision);
   const choices = useData<StockChoices>(allowed && branch && section === "inventory" && writable && options.data?.inventory_write
     ? requestPath("inventory/options") : null, revision);
-  const assetList = useData<Page<MedicalAsset>>(allowed && section === "assets" ? `assets?${branchQuery}` : null, revision);
+  const assetList = useData<Page<MedicalAsset>>(allowed && section === "assets" ? `assets?${branchQuery}&page=${assetPage}` : null, revision);
   const assetOverview = useData<AssetOverview>(allowed && section === "assets" ? `assets/overview?${branchQuery}` : null, revision);
-  const workOrders = useData<Page<AssetWorkOrder>>(allowed && section === "assets" ? `assets/work-orders?${branchQuery}` : null, revision);
+  const workOrders = useData<Page<AssetWorkOrder>>(allowed && section === "assets" ? `assets/work-orders?${branchQuery}&page=${workOrderPage}` : null, revision);
   const assetAlerts = useData<Page<AssetAlert>>(allowed && section === "assets"
     ? `assets/alerts?${branchQuery}&days=${assetAlertDays}&page=${assetAlertPage}` : null, revision);
   const types = useData<ReportType[]>(allowed && section === "reports" ? "reports" : null, 0);
@@ -349,7 +388,9 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
         const invoice = String(form.get("invoice"));
         if (!/^[a-f0-9-]{36}$/i.test(invoice)) throw new Error("Enter an ERP supplier invoice ID.");
         path = `procurement/${invoice}`;
+        if (form.get("contract") === "") form.delete("contract");
       }
+      if (form.get("next_due_date") === "") form.delete("next_due_date");
       const body = upload ? form : JSON.stringify(Object.fromEntries(form.entries()));
       const response = await healthcare(requestPath(path), { method, body });
       const result = await response.json();
@@ -379,13 +420,12 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
   if (!access) return <p role="status">Loading workspace access…</p>;
   if (!allowed) return <UiAlert role="alert">Healthcare access is unavailable for this view.</UiAlert>;
   return <main className="mx-auto max-w-screen-2xl space-y-5 px-4 py-5 sm:px-6">
-    <header className={panel}>
-      {section !== "overview" && <Link href="/healthcare" className="underline">Healthcare</Link>}
-      <UiH1>{titles[section]}</UiH1>
-    </header>
+    <OverviewHeader access={access} section={section} />
     <Load state={options}>{(settings) => <>
       {section !== "settings" && <UiCard><UiCardContent>
-        <form className={formLayout} onSubmit={(event) => {
+        <form className={formLayout} aria-label={section === "overview" ? "Overview filters" : section === "revenue" ? "Exception filters" : undefined} onReset={() => {
+          setFilters({}); setPageNumber(1); select("");
+        }} onSubmit={(event) => {
           event.preventDefault();
           const data = new FormData(event.currentTarget);
           setFilters(Object.fromEntries([...data.entries()].filter(([key, value]) => key !== "branch" && value).map(([key, value]) => [key, String(value)])));
@@ -393,6 +433,7 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
         }}>
           <Field label="Branch"><UiSelect name="branch" value={branch} onChange={(event) => {
             setBranch(event.target.value); setPageNumber(1); select(""); setSite("");
+            setAssetPage(1); setWorkOrderPage(1); setAssetAlertPage(1);
           }}><option value="">All accessible branches</option>
             {settings.branches.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
           </UiSelect></Field>
@@ -405,6 +446,8 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
             {section === "revenue" && <Field label="Status"><UiSelect name="status"><option value="">All statuses</option>
               {statuses.map((status) => <option key={status} value={status}>{label(status)}</option>)}</UiSelect></Field>}
             <UiButton type="submit">Apply filters</UiButton>
+            {(section === "overview" || section === "revenue") && Object.keys(filters).length > 0 &&
+              <UiButton type="reset">Reset filters</UiButton>}
           </>}
           {section === "inventory" && <Field label="Expiry window"><UiSelect value={days} onChange={(event) => setDays(event.target.value)}>
             {[30, 60, 90, 180].map((day) => <option key={day} value={day}>{day} days</option>)}</UiSelect></Field>}
@@ -412,76 +455,72 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
       </UiCardContent></UiCard>}
       {error && <UiAlert role="alert">{error}</UiAlert>}
       {notice && <UiAlert role="status">{notice}</UiAlert>}
-      {section === "overview" && <Load state={overview}>{(data) => <>
-        <Metrics values={{ ...data.revenue, ...data.procurement, ...data.inventory }} currency={settings.currency} />
-        <Trends data={data} />
-        {(data.alerts || data.activity) && <div className="grid gap-4 xl:grid-cols-2">
-          <UiCard><UiCardContent className={panel}><UiH2>Revenue exceptions needing attention</UiH2>
-            <Table headings={["Finding", "Department", "Severity", "Status"]}
-              rows={(data.alerts ?? []).map((row) => [
-                <Link key={row.id} className="underline" href={`/healthcare/revenue?exception=${row.id}&${branchQuery}`}>{row.label}</Link>,
-                row.department, label(row.severity), label(row.status),
-              ])} />
-          </UiCardContent></UiCard>
-          <UiCard><UiCardContent className={panel}><UiH2>Recent review activity</UiH2>
-            <Table headings={["Decision", "Time"]}
-              rows={(data.activity ?? []).map((row) => [
-                <Link key={row.exception_id} className="underline" href={`/healthcare/revenue?exception=${row.exception_id}&${branchQuery}`}>{label(row.status)}</Link>,
-                new Date(row.created_at).toLocaleString(),
-              ])} />
-          </UiCardContent></UiCard>
-        </div>}
-        <div className="flex flex-wrap gap-4">{(["revenue", "procurement", "inventory", "assets", "reports", "settings"] as const).map((name) =>
-          canOpenWorkspacePage(`/healthcare/${name}`, access) && <Link key={name} className="underline" href={`/healthcare/${name}`}>{titles[name]}</Link>)}</div>
-      </>}</Load>}
-      {section === "assets" && <>
-        <Load state={assetOverview}>{(data) =>
-          <Metrics values={{
-            assets: data.assets,
-            out_of_service: data.out_of_service,
-            overdue_schedules: data.overdue_schedules,
-            open_work_orders: data.open_work_orders,
-            maintenance_expenditure: data.maintenance_expenditure,
-          }} currency={settings.currency} />
-        }</Load>
-        <UiCard><UiCardContent className={panel}>
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <UiH2>Maintenance, calibration and contract alerts</UiH2>
+      {section === "overview" && <Load state={overview}>{(data) =>
+        <OverviewContent data={data} currency={settings.currency} branchQuery={branchQuery.toString()} access={access} />
+      }</Load>}
+      {section === "assets" && <div className={assetStyles.layout}>
+        <Load state={assetOverview}>{(data) => <AssetMetrics data={data} currency={settings.currency} />}</Load>
+        <section className={overviewStyles.panel} aria-labelledby="asset-alert-heading">
+          <div className={overviewStyles.panelHead}>
+            <h2 id="asset-alert-heading">Maintenance, calibration and contract alerts</h2>
             <Field label="Look ahead"><UiSelect value={assetAlertDays} onChange={(event) => {
               setAssetAlertDays(event.target.value);
               setAssetAlertPage(1);
             }}>{[30, 60, 90, 180].map((day) =>
               <option key={day} value={day}>{day} days</option>)}</UiSelect></Field>
           </div>
-          <Load state={assetAlerts}>{(data) => <>
+          <div className={assetStyles.panelBody}><Load state={assetAlerts}>{(data) => <>
             <Table headings={["Asset", "Department", "Alert", "Due date", "Timing"]}
               rows={data.results.map((row) => [
                 `${row.asset_name} · ${row.asset_tag}`,
                 row.department,
-                `${label(row.kind)} · ${label(row.status)}`,
+                <AssetStatus key={row.id} status={row.status}>{`${label(row.kind)} · ${label(row.status)}`}</AssetStatus>,
                 row.due_date,
                 row.days_until_due < 0 ? `${Math.abs(row.days_until_due)} days overdue`
                   : row.days_until_due === 0 ? "Today" : `In ${row.days_until_due} days`,
               ])} />
             <Pagination data={data} number={assetAlertPage} update={setAssetAlertPage} />
-          </>}</Load>
-        </UiCardContent></UiCard>
-        <UiCard><UiCardContent className={panel}>
-          <UiH2>Equipment register</UiH2>
-          <Load state={assetList}>{(data) => <Table headings={["Asset", "Department", "Serial / tag", "Location", "Status", "Maintenance"]}
+          </>}</Load></div>
+        </section>
+        <section className={overviewStyles.panel} aria-labelledby="asset-register-heading">
+          <div className={overviewStyles.panelHead}><h2 id="asset-register-heading">Equipment register</h2></div>
+          <div className={assetStyles.panelBody}>
+          <Load state={assetList}>{(data) => <><Table headings={["Asset", "Department", "Serial / tag", "Location", "Status", "Maintenance", "AMC coverage"]}
             rows={data.results.map((row) => [
-              `${row.name}${row.manufacturer ? ` · ${row.manufacturer}` : ""}`,
+              <div className={assetStyles.identity} key={row.id}><strong>{row.name}</strong>
+                {row.manufacturer && <small>{row.manufacturer}</small>}</div>,
               row.department,
               `${row.serial_number} / ${row.asset_tag}`,
               row.location || "—",
-              label(row.status),
+              <AssetStatus key={row.id} status={row.status}>{label(row.status)}</AssetStatus>,
               row.due_maintenance || row.due_calibration
                 ? <span key={row.id} className="font-semibold">{row.due_maintenance ? "Maintenance due" : "Calibration due"}</span>
                 : row.next_maintenance || row.next_calibration
                   ? [row.next_maintenance, row.next_calibration].filter(Boolean).join(" / ")
                   : "No schedule",
-            ])} />}</Load>
-          {writable && branch && <form className={formLayout} onSubmit={(event) => submit(event, "assets", "Medical asset registered.")}>
+              <div key={`amc-${row.id}`} className="space-y-2">
+                <p>{row.amc ? `${row.amc.contract_number} · ${row.amc.coverage} · ${row.amc.expiry_date}` : row.amc_end || "No AMC contract"}</p>
+                {row.amc && <small>{row.amc.supplier}</small>}
+                {writable && ["OWNER", "FINANCE"].includes(access?.role ?? "") && <details>
+                  <summary>Manage AMC for {row.asset_tag}</summary>
+                  <form className="space-y-2" onSubmit={(event) => {
+                    event.preventDefault();
+                    const values = Object.fromEntries(new FormData(event.currentTarget));
+                    void change(requestPath(`assets/${row.id}/amc`), "PATCH", "AMC link saved.", {
+                      version: row.amc_version, contract: values.contract || null, evidence_reference: values.evidence_reference,
+                    });
+                  }}>
+                    <Field label={`AMC contract ID for ${row.asset_tag}`}><UiInput name="contract" defaultValue={row.amc_contract || ""} /></Field>
+                    <p>Leave contract ID empty to unlink. Unlinking restores the manually recorded AMC date.</p>
+                    <Field label={`AMC evidence for ${row.asset_tag}`}><UiInput name="evidence_reference" required maxLength={100} /></Field>
+                    <UiButton type="submit" disabled={busy}>Save AMC for {row.asset_tag}</UiButton>
+                  </form>
+                </details>}
+              </div>,
+            ])} /><Pagination data={data} number={assetPage} update={setAssetPage} /></>}</Load>
+          {assetWritable && branch && <details className={assetStyles.formPanel}>
+            <summary>Add equipment</summary>
+            <form className={assetStyles.formFields} onSubmit={(event) => submit(event, "assets", "Medical asset registered.")}>
             <TextField name="department" title="Department code" required />
             <TextField name="name" title="Equipment name" required />
             <TextField name="category" title="Category" required />
@@ -500,33 +539,39 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
             <Field label="Telemetry"><UiSelect name="telemetry_enabled"><option value="false">Disabled</option>
               <option value="true">Enabled</option></UiSelect></Field>
             <UiButton type="submit" disabled={busy}>Register asset</UiButton>
-          </form>}
-          {!branch && <p>Select a branch to register equipment.</p>}
-        </UiCardContent></UiCard>
-        <UiCard><UiCardContent className={panel}>
-          <UiH2>Maintenance and calibration work orders</UiH2>
-          <Load state={workOrders}>{(data) => <Table headings={["Asset", "Type", "Status", "Scheduled", "Expenditure", "Reference"]}
+          </form></details>}
+          {assetWritable && !branch && <p className={assetStyles.message}>Select a branch to register equipment.</p>}
+        </div></section>
+        <section className={overviewStyles.panel} aria-labelledby="asset-orders-heading">
+          <div className={overviewStyles.panelHead}><h2 id="asset-orders-heading">Maintenance and calibration work orders</h2></div>
+          <div className={assetStyles.panelBody}>
+          <Load state={workOrders}>{(data) => <><Table headings={["Asset", "Type", "Status", "Scheduled", "Expenditure", "Reference"]}
             rows={data.results.map((row) => [
-              `${row.asset_name} · ${row.asset_tag}`, label(row.kind), label(row.status), row.scheduled_date,
+              `${row.asset_name} · ${row.asset_tag}`, label(row.kind),
+              <AssetStatus key={row.id} status={row.status}>{label(row.status)}</AssetStatus>, row.scheduled_date,
               row.expenditure, row.reference || "—",
-            ])} />}</Load>
-          <Load state={workOrders}>{(data) => <div className="space-y-3">
+            ])} /><Pagination data={data} number={workOrderPage} update={setWorkOrderPage} /></>}</Load>
+          {assetWritable && <Load state={workOrders}>{(data) => <div className={assetStyles.actionList}>
             {data.results.filter((row) => row.status === "OPEN" || row.status === "IN_PROGRESS").map((row) =>
-              <div key={row.id} className="flex flex-wrap items-center gap-3 border-b pb-3">
-                <span>{row.asset_name} · {row.asset_tag} · {label(row.status)}</span>
-                {writable && row.status === "OPEN" && <UiButton disabled={busy} onClick={() => {
+              <div key={row.id} className={assetStyles.orderAction}>
+                <div className={assetStyles.orderHeading}>
+                <div><strong>{row.asset_name} · {row.asset_tag}</strong>
+                  <small>{label(row.kind)} · {row.reference || row.scheduled_date}</small></div>
+                <div className={assetStyles.orderButtons}>
+                {row.status === "OPEN" && <UiButton disabled={busy} onClick={() => {
                   void change(requestPath(`assets/work-orders/${row.id}`), "PATCH", "Work order started.", {
                     version: row.version, status: "IN_PROGRESS",
                   });
                 }}>Start work</UiButton>}
-                {writable && <UiButton disabled={busy} onClick={() => {
+                <UiButton disabled={busy} onClick={() => {
                   void change(requestPath(`assets/work-orders/${row.id}`), "PATCH", "Work order cancelled.", {
                     version: row.version, status: "CANCELLED",
                   });
-                }}>Cancel work order</UiButton>}
-                {writable && row.status === "IN_PROGRESS" && <details>
-                  <summary className="cursor-pointer underline">Record completion</summary>
-                  <form className={panel} onSubmit={(event) => submit(
+                }}>Cancel work order</UiButton>
+                </div></div>
+                {row.status === "IN_PROGRESS" && <details className={assetStyles.formPanel}>
+                  <summary>Record completion</summary>
+                  <form className={assetStyles.formFields} onSubmit={(event) => submit(
                     event, `assets/work-orders/${row.id}`, "Work order completed.", false, "PATCH",
                   )}>
                     <input type="hidden" name="version" value={row.version} />
@@ -534,6 +579,7 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
                     <Field label="Completion date"><UiInput name="completed_date" type="date"
                       defaultValue={new Date().toLocaleDateString("en-CA")} required /></Field>
                     <TextField name="expenditure" title="Final expenditure" type="number" required />
+                    {row.kind !== "CORRECTIVE" && <TextField name="next_due_date" title="Next due date" type="date" />}
                     <TextField name="reference" title="Service reference" />
                     <TextField name="notes" title="Completion notes" />
                     <UiButton type="submit" disabled={busy}>Complete work order</UiButton>
@@ -541,9 +587,11 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
                 </details>}
               </div>,
             )}
-          </div>}</Load>
-          {writable && branch && <Load state={assetList}>{(data) =>
-            data.results.length ? <form className={formLayout} onSubmit={(event) => submit(event, "assets/work-orders", "Work order opened.")}>
+          </div>}</Load>}
+          {assetWritable && branch && <Load state={assetList}>{(data) =>
+            data.results.length ? <details className={assetStyles.formPanel}>
+              <summary>New work order</summary>
+              <form className={assetStyles.formFields} onSubmit={(event) => submit(event, "assets/work-orders", "Work order opened.")}>
               <Field label="Asset"><UiSelect name="asset" required><option value="">Select asset</option>
                 {data.results.map((row) => <option key={row.id} value={row.id}>{row.name} · {row.asset_tag}</option>)}
               </UiSelect></Field>
@@ -554,11 +602,13 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
               <TextField name="reference" title="Work reference" />
               <TextField name="notes" title="Work description" />
               <UiButton type="submit" disabled={busy}>Open work order</UiButton>
-            </form> : <p>Register an asset before creating a work order.</p>
+            </form></details> : <p className={assetStyles.message}>Register an asset before creating a work order.</p>
           }</Load>}
-        </UiCardContent></UiCard>
-      </>}
+        </div></section>
+      </div>}
       {section === "import" && <UiCard><UiCardContent className={panel}>
+        <UiH2>Upload service evidence</UiH2>
+        <p className="text-sm">Download the template, add source records, then choose a branch and upload the completed file.</p>
         <UiButton onClick={() => download("import", "healthcare-services.csv")}>Download CSV template</UiButton>
         {settings.revenue_write && writable && <form className={formLayout} onSubmit={(event) => submit(event, "import", "", true)}>
           <Field label="CSV or Excel file"><UiInput type="file" name="file" accept=".csv,.xlsx" required /></Field>
@@ -567,52 +617,103 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
         </form>}
         <p>Use one row per service with opaque source and invoice references. Keep patient names and clinical notes out of the file.</p>
       </UiCardContent></UiCard>}
-      {section === "revenue" && <>
-        <UiCard><UiCardContent className={panel}><UiH2>Exception queue</UiH2>
-          <Load state={exceptions}>{(data) => <>
-            <Table headings={["Finding", "Service date", "Department", "Difference", "Status", "Review"]}
-              rows={data.results.map((row) => [row.label, row.service_date, row.department, row.difference, label(row.status),
-                <UiButton key={row.id} onClick={() => select(row.id)}>Open</UiButton>])} />
-            <Pagination data={data} number={pageNumber} update={(value) => { setPageNumber(value); select(""); }} />
-          </>}</Load>
-        </UiCardContent></UiCard>
-        {selected && <UiCard><UiCardContent className={panel}><Load state={detail}>{(row) => <>
-          <div className="flex justify-between gap-3"><UiH2>{row.label}</UiH2><UiButton onClick={() => select("")}>Close detail</UiButton></div>
-          <p>{label(row.kind)} · {row.source}/{row.source_id} · {row.invoice_reference || "No invoice reference"}</p>
-          <p>Expected {row.expected} · Actual {row.actual} · Recovered {row.recovered_amount} {settings.currency}</p>
-          {row.evidence && Object.keys(row.evidence).length > 0 &&
-            <Table headings={["Evidence", "Value"]} rows={Object.entries(row.evidence).map(([key, value]) => [label(key), String(value)])} />}
-          <Table headings={["Date", "Status", "Evidence reference"]} rows={row.history.map((entry) => [
-            new Date(entry.created_at).toLocaleString(), label(entry.status), entry.evidence_reference,
-          ])} />
-          {writable && row.actions.length > 0 && <form className={formLayout} onSubmit={(event) => submit(event, `exceptions/${row.id}`, "Decision recorded.")}>
-            <input type="hidden" name="version" value={row.version} />
-            <Field label="Decision"><UiSelect name="status" key={row.version}>
-              {row.actions.map((status) => <option key={status} value={status}>{label(status)}</option>)}</UiSelect></Field>
-            <TextField name="evidence_reference" title="Evidence reference" required />
-            {row.actions.includes("RECOVERED") && <TextField name="recovered_amount" title="Recovery amount" required />}
-            <UiButton type="submit" disabled={busy}>Record decision</UiButton>
-          </form>}
-        </>}</Load></UiCardContent></UiCard>}
-        <UiCard><UiCardContent className={panel}><UiH2>Rule revisions</UiH2>
-          <Load state={rules}>{(data) => <>
-            <Table headings={["Rule", "Service type", "Source", "Effective", "Tolerance", "Severity", "Enabled"]}
-              rows={data.results.map((row) => [label(row.code), row.kind || "All", row.source || "All", row.effective_date, row.tolerance, row.severity, row.enabled ? "Yes" : "No"])} />
-            <Pagination data={data} number={rulesPage} update={setRulesPage} />
-          </>}</Load>
-          {writable && settings.rule_write && <form className={formLayout} onSubmit={(event) => submit(event, "rules", "Rule revision saved.")}>
-            <Field label="Rule"><UiSelect name="code">{codes.map((code) => <option key={code} value={code}>{label(code)}</option>)}</UiSelect></Field>
-            <Field label="Service type"><UiSelect name="kind"><option value="">All</option>
-              {kinds.map((kind) => <option key={kind} value={kind}>{label(kind)}</option>)}</UiSelect></Field>
-            <TextField name="source" title="Source code" /><TextField name="effective_date" title="Effective date" type="date" required />
-            <TextField name="tolerance" title="Amount tolerance" required />
-            <Field label="Severity"><UiSelect name="severity">{["HIGH", "MEDIUM", "LOW"].map((value) => <option key={value} value={value}>{label(value)}</option>)}</UiSelect></Field>
-            <Field label="Enabled"><UiSelect name="enabled"><option value="true">Yes</option><option value="false">No</option></UiSelect></Field>
-            <UiButton type="submit" disabled={busy}>Save revision</UiButton>
-          </form>}
-        </UiCardContent></UiCard>
-      </>}
+      {section === "revenue" && <div className={revenueStyles.workspace}>
+        <div className={revenueStyles.split} data-review={Boolean(selected)}>
+          <section className={overviewStyles.panel} aria-labelledby="revenue-queue">
+            <div className={overviewStyles.panelHead}>
+              <h2 id="revenue-queue">Exception queue</h2>
+              {exceptions.data && <span className={revenueStyles.summary}>{exceptions.data.count} matching</span>}
+            </div>
+            <div className={revenueStyles.body}><Load state={exceptions}>{(data) => <>
+              {data.results.length > 0 ? <ul className={revenueStyles.queue}>{data.results.map((row) =>
+                <li className={revenueStyles.queueRow} key={row.id} data-selected={selected === row.id}>
+                  <div className={revenueStyles.finding}>
+                    <CircleAlert aria-hidden="true" size={16} />
+                    <div>
+                      <strong id={`finding-${row.id}`}>{row.label}</strong>
+                      <small>{row.department} · <time dateTime={row.service_date}>{row.service_date}</time></small>
+                      <div className={revenueStyles.tags}><ReviewTag value={row.severity} /><ReviewTag value={row.status} /></div>
+                    </div>
+                  </div>
+                  <span className={revenueStyles.amount}>{revenueMoney(row.difference, settings.currency)}</span>
+                  <UiButton aria-describedby={`finding-${row.id}`} aria-current={selected === row.id ? "true" : undefined}
+                    onClick={() => select(row.id)}>Open</UiButton>
+                </li>)}</ul> : <p className={revenueStyles.hint}>No exceptions match these filters.</p>}
+              <Pagination data={data} number={pageNumber} update={(value) => { setPageNumber(value); select(""); }} />
+            </>}</Load></div>
+          </section>
+          {selected && <section id="revenue-review" aria-label="Exception review" className={`${overviewStyles.panel} ${revenueStyles.review}`}>
+            <Load state={detail}>{(row) => <>
+              <div className={overviewStyles.panelHead}>
+                <div><h2>{row.label}</h2><div className={revenueStyles.tags}><ReviewTag value={row.severity} /><ReviewTag value={row.status} /></div></div>
+                <UiButton onClick={() => select("")}>Close detail</UiButton>
+              </div>
+              <div className={revenueStyles.body}>
+                <dl className={revenueStyles.figures}>
+                  {([["Expected", row.expected], ["Actual", row.actual], ["Difference", row.difference], ["Recovered", row.recovered_amount]] as const)
+                    .map(([title, value]) => <div key={title}><dt>{title}</dt><dd>{revenueMoney(value, settings.currency)}</dd></div>)}
+                </dl>
+                <section aria-labelledby="revenue-evidence">
+                  <h3 id="revenue-evidence" className={revenueStyles.subheading}>Service evidence</h3>
+                  <dl className={revenueStyles.facts}>
+                    <div><dt>Service type</dt><dd>{label(row.kind)}</dd></div>
+                    <div><dt>Source record</dt><dd>{row.source}/{row.source_id}</dd></div>
+                    <div><dt>Invoice reference</dt><dd>{row.invoice_reference || "No invoice reference"}</dd></div>
+                    <div><dt>Department</dt><dd>{row.department}</dd></div>
+                    {Object.entries(row.evidence ?? {}).map(([key, value]) => <div key={key}><dt>{label(key)}</dt><dd>{String(value)}</dd></div>)}
+                  </dl>
+                </section>
+                {writable && row.actions.length > 0 && <section className={revenueStyles.formPanel} aria-labelledby="revenue-decision">
+                  <h3 id="revenue-decision" className={revenueStyles.subheading}>Review decision</h3>
+                  <form className={revenueStyles.formFields} onSubmit={(event) => submit(event, `exceptions/${row.id}`, "Decision recorded.")}>
+                    <input type="hidden" name="version" value={row.version} />
+                    <Field label="Decision"><UiSelect name="status" key={row.version}>
+                      {row.actions.map((status) => <option key={status} value={status}>{label(status)}</option>)}</UiSelect></Field>
+                    <TextField name="evidence_reference" title="Evidence reference" required />
+                    {row.actions.includes("RECOVERED") && <TextField name="recovered_amount" title="Recovery amount" type="number" required />}
+                    <UiButton type="submit" disabled={busy}>Record decision</UiButton>
+                  </form>
+                </section>}
+                <section aria-labelledby="revenue-history">
+                  <h3 id="revenue-history" className={revenueStyles.subheading}>Review history</h3>
+                  {row.history.length > 0 ? <ol className={revenueStyles.history}>{row.history.map((entry, index) =>
+                    <li key={`${entry.created_at}-${index}`}>
+                      <span><ReviewTag value={entry.status} /></span>
+                      <time dateTime={entry.created_at}>{new Date(entry.created_at).toLocaleString()}</time>
+                      <code>{entry.evidence_reference}</code>
+                    </li>)}</ol> : <p className={revenueStyles.hint}>No review decisions recorded.</p>}
+                </section>
+              </div>
+            </>}</Load>
+          </section>}
+        </div>
+        <section className={overviewStyles.panel} aria-labelledby="revenue-rules">
+          <div className={overviewStyles.panelHead}><h2 id="revenue-rules">Rule revisions</h2></div>
+          <div className={revenueStyles.body}>
+            <Load state={rules}>{(data) => <>
+              <Table headings={["Rule", "Service type", "Source", "Effective", "Tolerance", "Severity", "Enabled"]}
+                rows={data.results.map((row) => [label(row.code), row.kind || "All", row.source || "All", row.effective_date,
+                  revenueMoney(row.tolerance, settings.currency), <ReviewTag key={row.id} value={row.severity} />, row.enabled ? "Yes" : "No"])} />
+              <Pagination data={data} number={rulesPage} update={setRulesPage} />
+            </>}</Load>
+            {writable && settings.rule_write && <details className={revenueStyles.formPanel}>
+              <summary>Add rule revision</summary>
+              <form className={revenueStyles.formFields} onSubmit={(event) => submit(event, "rules", "Rule revision saved.")}>
+                <Field label="Rule"><UiSelect name="code">{codes.map((code) => <option key={code} value={code}>{label(code)}</option>)}</UiSelect></Field>
+                <Field label="Service type"><UiSelect name="kind"><option value="">All</option>
+                  {kinds.map((kind) => <option key={kind} value={kind}>{label(kind)}</option>)}</UiSelect></Field>
+                <TextField name="source" title="Source code" /><TextField name="effective_date" title="Effective date" type="date" required />
+                <TextField name="tolerance" title="Amount tolerance" type="number" required />
+                <Field label="Severity"><UiSelect name="severity">{["HIGH", "MEDIUM", "LOW"].map((value) => <option key={value} value={value}>{label(value)}</option>)}</UiSelect></Field>
+                <Field label="Enabled"><UiSelect name="enabled"><option value="true">Yes</option><option value="false">No</option></UiSelect></Field>
+                <UiButton type="submit" disabled={busy}>Save revision</UiButton>
+              </form>
+            </details>}
+          </div>
+        </section>
+      </div>}
       {section === "procurement" && procurement && <UiCard><UiCardContent className={panel}>
+        <UiH2>Supplier invoice reconciliation</UiH2>
         <div className="flex flex-wrap gap-4">
           {([["/invoices", "Supplier invoices"], ["/purchase-orders", "Purchase orders"], ["/grns", "Goods receipts"], ["/reconciliation", "ERP reconciliation"]] as const)
             .filter(([href]) => canOpenWorkspacePage(href, access))
@@ -631,18 +732,26 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
               {rows.map((row) => <option key={row.id} value={row.id}>{row.invoice_number || row.id} · {row.supplier_name}</option>)}
             </UiSelect></Field>
             <TextField name="department" title="Department code" required />
+            <TextField name="contract" title="Approved contract ID" />
             <UiButton type="submit" disabled={busy}>Run three-way matching</UiButton>
           </form> : <p>No unassigned ERP invoices found.</p>}</Load>
         </div>}
         <Load state={invoices}>{(data) => <>
-          <Table headings={["Invoice", "Date", "Department", "Purchase order", "Amount", "Reconciliation"]}
-            rows={data.results.map((row) => [row.number || row.id, row.date, row.department, row.purchase_order, row.amount, row.reconciliation ? label(row.reconciliation) : "Pending"])} />
+          <Table headings={["Invoice", "Date", "Department", "Purchase order", "Amount", "Contract", "Reconciliation", "Action"]}
+            rows={data.results.map((row) => [row.number || row.id, row.date, row.department, row.purchase_order, row.amount,
+              row.contract_number || "—", row.reconciliation ? label(row.reconciliation) : "Pending",
+              writable && settings.procurement_write ? <UiButton key={row.id} disabled={busy} onClick={() =>
+                void change(requestPath(`procurement/${row.id}`), "POST", "Supplier reconciliation run recorded.", {
+                  department: row.department,
+                })}>Recheck invoice {row.number || row.id}</UiButton> : "—",
+            ])} />
           <Pagination data={data} number={pageNumber} update={setPageNumber} />
         </>}</Load>
       </UiCardContent></UiCard>}
       {section === "procurement" && !procurement && <UiAlert role="alert">Purchase order and goods receipt matching is unavailable.</UiAlert>}
       {section === "reports" && <>
         <UiCard><UiCardContent className={panel}>
+          <UiH2>Report explorer</UiH2>
           <Load state={types}>{(items) => items.length > 0 ? <>
             <Field label="Report"><UiSelect value={reportId} onChange={(event) => { setReportChoice(event.target.value); setSnapshot(null); }}>
               {items.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
@@ -690,6 +799,7 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
         </UiCardContent></UiCard>
       </>}
       {section === "settings" && (settings.department_admin ? <UiCard><UiCardContent className={panel}>
+        <UiH2>Workspace members</UiH2>
         <Load state={members}>{(data) => <>
           <Table headings={["Member", "Role", "Department access", "Grants", "Action"]} rows={data.results.map((row) => [
             row.email, label(row.role), row.restricted ? "Assigned departments" : "Workspace", row.grants.length,

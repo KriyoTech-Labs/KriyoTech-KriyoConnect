@@ -122,6 +122,7 @@ LOCAL_APPS = [
     'commercial',
     'sales_crm',
     'healthcare',
+    'contracts',
     'fleet_fuel',
     'fleet_marketplace',
     'fleet_ev',
@@ -236,6 +237,7 @@ STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_ROOT = BASE_DIR / 'media'
 MEDIA_URL = 'media/'
+CONTRACTS_PRIVATE_ROOT = os.getenv('CONTRACTS_PRIVATE_ROOT', str(BASE_DIR / 'private_contracts_documents'))
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Storage Configuration
@@ -350,6 +352,7 @@ CELERY_BROKER_URL = os.getenv('REDIS_URL', 'redis://localhost:6379/0')
 CELERY_RESULT_BACKEND = CELERY_BROKER_URL
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_BEAT_SCHEDULE = {
+    "healthcare-review-automation": {"task": "healthcare.tasks.evaluate_automations", "schedule": 300.0},
     "healthcare-report-schedules": {"task": "healthcare.tasks.generate_due_reports", "schedule": 300.0},
     "billing-webhook-recovery": {"task": "admin_console.tasks.maintain_billing_webhooks", "schedule": 60.0},
     "invitation-delivery-recovery": {"task": "admin_console.tasks.maintain_invitation_deliveries", "schedule": 60.0},

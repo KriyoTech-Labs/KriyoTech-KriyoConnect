@@ -116,7 +116,7 @@ def money(value):
 
 
 class Options(HealthcareAPI):
-    readers = REVENUE_READ | INVENTORY_READ | PROCUREMENT_READ
+    readers = REVENUE_READ | INVENTORY_READ | PROCUREMENT_READ | {"HR", "EMPLOYEE"}
 
     def get(self, request):
         branches = visible_branches(request)
@@ -302,6 +302,7 @@ class ExceptionDetail(HealthcareAPI):
 
 class ProcurementInput(serializers.Serializer):
     department = serializers.SlugField(max_length=64)
+    contract = serializers.UUIDField(required=False)
 
 
 class Procurement(HealthcareAPI):
@@ -328,9 +329,11 @@ class Procurement(HealthcareAPI):
                 invoice=invoice, document_type=RuleReconciliation.DocumentType.SUPPLIER_INVOICE).first()
             return {"id": invoice.pk, "number": invoice.invoice_number, "date": invoice.invoice_date,
                     "department": invoice.healthcare_tag.department, "purchase_order": invoice.po_number,
+                    "contract": invoice.healthcare_tag.contract_id,
+                    "contract_number": invoice.healthcare_tag.contract.contract_number if invoice.healthcare_tag.contract_id else "",
                     "amount": money(invoice.invoice_total), "reconciliation": reconciliation.status if reconciliation else None,
                     "reconciliation_id": reconciliation.pk if reconciliation else None}
-        return page(request, tagged_invoices(request).select_related("healthcare_tag").order_by("-invoice_date", "pk"), row)
+        return page(request, tagged_invoices(request).select_related("healthcare_tag__contract").order_by("-invoice_date", "pk"), row)
 
     @transaction.atomic
     def post(self, request, pk):
@@ -341,14 +344,40 @@ class Procurement(HealthcareAPI):
             raise PermissionDenied("Supplier matching uses an organization-wide duplicate check.")
         invoice = get_object_or_404(invoices_for(request).select_for_update(), pk=pk)
         data = inputs(ProcurementInput, request.data)
+        contract_id = data.pop("contract", None)
         tag, _ = HealthcareInvoice.objects.using("default").get_or_create(invoice=invoice, defaults=data)
         if tag.department != data["department"]:
             raise ValidationError("This invoice is already assigned to another department.")
+        checks = []
+        if contract_id:
+            from contracts.api import visible_contracts
+            from contracts.services import contract_invoice_checks
+
+            contract = get_object_or_404(visible_contracts(request).select_for_update(of=("self",)), pk=contract_id)
+            if tag.contract_id and tag.contract_id != contract.pk:
+                raise ValidationError("This invoice already has another contract assigned.")
+            checks = contract_invoice_checks(contract, invoice, tag.department)
+            if any(row["status"] == "FAIL" for row in checks):
+                raise ValidationError({"contract_checks": checks})
+            tag.contract = contract
+            tag.save(update_fields=["contract"])
+        elif tag.contract_id:
+            from contracts.services import contract_invoice_checks
+            from contracts.models import Contract
+
+            contract = get_object_or_404(Contract.objects.select_for_update(), pk=tag.contract_id, tenant=request.tenant)
+            checks = contract_invoice_checks(contract, invoice, tag.department)
+            if any(row["status"] == "FAIL" for row in checks):
+                raise ValidationError({"contract_checks": checks})
         record, run, _ = ReconciliationEngine.execute(
             document_type=RuleReconciliation.DocumentType.SUPPLIER_INVOICE,
             document_id=invoice.pk, tenant=request.tenant, branch=invoice.branch, user=request.user,
         )
-        return Response({"id": record.pk, "status": run.status}, status=201)
+        if checks:
+            AuditLog.objects.create(tenant=request.tenant, branch=invoice.branch, actor=request.user,
+                action="healthcare.contract.invoice_checked", object_type="invoice", object_id=str(invoice.pk),
+                metadata={"contract": str(tag.contract_id), "checks": checks})
+        return Response({"id": record.pk, "status": run.status, "contract_checks": checks}, status=201)
 
 
 class PickInput(serializers.Serializer):

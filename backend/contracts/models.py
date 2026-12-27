@@ -7,9 +7,21 @@ from django.contrib.contenttypes.fields import GenericForeignKey
 from accounts.models import User
 from tenants.models import Tenant
 from vendors.models import Vendor
+from documents.storage import PrivateDocumentStorage
+
+
+def private_contract_path(instance, filename):
+    from partners.context import current_schema
+    schema = current_schema()
+    prefix = "" if schema == "public" else f"resellers/{schema}/"
+    extension = filename.rsplit(".", 1)[-1].lower()
+    return f"{prefix}{instance.contract.tenant_id}/{instance.contract_id}/{instance.pk}.{extension}"
 
 
 # ── Contract Type ────────────────────────────────────────────────────────────
+
+def default_supported_formats():
+    return ["pdf", "docx", "doc", "txt", "jpg", "png"]
 
 class ContractType(models.Model):
     """Types of contracts supported in the system."""
@@ -26,7 +38,7 @@ class ContractType(models.Model):
     description = models.TextField(blank=True)
     # Associated document formats supported
     supported_formats = models.JSONField(
-        default=lambda: ["pdf", "docx", "doc", "txt", "jpg", "png"],
+        default=default_supported_formats,
         help_text="Supported document upload formats",
     )
     # AI analysis configuration
@@ -69,6 +81,12 @@ class Contract(models.Model):
             models.Index(fields=["tenant", "contract_type"]),
             models.Index(fields=["tenant", "counterparty"]),
         ]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(expiry_date__isnull=True) | models.Q(effective_date__isnull=True)
+                                   | models.Q(expiry_date__gte=models.F("effective_date")), name="contract_valid_dates"),
+            models.CheckConstraint(condition=models.Q(insurer__isnull=True) | models.Q(vendor__isnull=True),
+                                   name="contract_single_counterparty"),
+        ]
 
     def __str__(self):
         return f"{self.contract_number} – {self.title}"
@@ -88,7 +106,7 @@ class Contract(models.Model):
     contract_number = models.CharField(max_length=100, unique=False, blank=True)
     title = models.CharField(max_length=255)
     # Optional external reference
-    external_id = models.CharField(max_length=100, unique=True, blank=True, help_text="External system reference (e.g., SAP, Oracle)")
+    external_id = models.CharField(max_length=100, null=True, unique=True, blank=True, help_text="External system reference (e.g., SAP, Oracle)")
     # Core attributes
     contract_type = models.ForeignKey(ContractType, null=True, blank=True, on_delete=models.PROTECT)
     counterparty = models.CharField(max_length=255, help_text="Vendor, client, employee, landlord, etc.")
@@ -130,12 +148,52 @@ class Contract(models.Model):
     vendor = models.ForeignKey(
         Vendor, null=True, blank=True, on_delete=models.SET_NULL, related_name="contracts"
     )
+    insurer = models.ForeignKey("healthcare.InsuranceProvider", null=True, blank=True,
+                                 on_delete=models.PROTECT, related_name="contracts")
     # Timestamps
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     created_by = models.ForeignKey(
         User, null=True, blank=True, on_delete=models.SET_NULL, related_name="created_contracts"
     )
+    version = models.PositiveIntegerField(default=1)
+    approved_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name="approved_contracts")
+    approved_at = models.DateTimeField(null=True, blank=True)
+
+
+class InsurerTariffMapping(models.Model):
+    contract = models.ForeignKey(Contract, on_delete=models.PROTECT, related_name="tariff_mappings")
+    service_code = models.SlugField(max_length=100)
+    service_unit = models.CharField(max_length=30)
+    item_code = models.CharField(max_length=100)
+    uom = models.CharField(max_length=30)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["contract", "service_code", "service_unit"],
+                                              name="contract_tariff_service_unique")]
+
+
+class ContractAmendment(models.Model):
+    """A proposed, independently approved replacement of dated commercial terms."""
+
+    contract = models.ForeignKey(Contract, on_delete=models.PROTECT, related_name="amendments")
+    base_version = models.PositiveIntegerField()
+    version = models.PositiveIntegerField(default=1)
+    status = models.CharField(max_length=20, choices=ContractStatus.choices, default=ContractStatus.DRAFT)
+    effective_date = models.DateField()
+    expiry_date = models.DateField()
+    rates = models.JSONField()
+    reason = models.CharField(max_length=500)
+    evidence_reference = models.CharField(max_length=100)
+    created_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name="contract_amendments")
+    approved_by = models.ForeignKey(User, null=True, on_delete=models.PROTECT, related_name="approved_amendments")
+    created_at = models.DateTimeField(auto_now_add=True)
+    approved_at = models.DateTimeField(null=True)
+
+    class Meta:
+        ordering = ["effective_date", "pk"]
+        constraints = [models.CheckConstraint(condition=models.Q(expiry_date__gte=models.F("effective_date")),
+                                              name="contract_amendment_dates")]
 
 
 # ── ContractDocument ────────────────────────────────────────────────────────
@@ -166,6 +224,15 @@ class ContractDocument(models.Model):
         help_text="Upload contract document (PDF, DOCX, DOC, TXT, Image)",
     )
     # Versioning
+    private_file = models.FileField(storage=PrivateDocumentStorage("contracts"), upload_to=private_contract_path,
+                                    max_length=512, blank=True)
+    filename = models.CharField(max_length=255, blank=True)
+    media_type = models.CharField(max_length=100, blank=True)
+    checksum_sha256 = models.CharField(max_length=64, blank=True)
+    size_bytes = models.PositiveBigIntegerField(default=0)
+    evidence_reference = models.CharField(max_length=100, blank=True)
+    amendment = models.ForeignKey(ContractAmendment, null=True, blank=True, on_delete=models.PROTECT,
+                                  related_name="documents")
     version = models.PositiveIntegerField(default=1)
     is_current = models.BooleanField(default=True, help_text="Is this the current active version")
     # Metadata from extraction
@@ -424,7 +491,7 @@ class ContractObligation(models.Model):
         User, null=True, blank=True, on_delete=models.SET_NULL, related_name="owned_obligations"
     )
     # Dates
-    start_date = models.DateField(null=True, blank=True, help_text "When the obligation begins")
+    start_date = models.DateField(null=True, blank=True, help_text="When the obligation begins")
     due_date = models.DateField(null=True, blank=True, help_text="When the obligation is due")
     # Frequency
     frequency = models.CharField(
@@ -450,13 +517,13 @@ class ContractObligation(models.Model):
     reminder_configured = models.BooleanField(default=False, help_text="Whether automated reminders are enabled")
     reminder_interval_days = models.PositiveIntegerField(
         null=True, blank=True,
-        help_text "How many days before the due date to send reminders"
+        help_text="How many days before the due date to send reminders"
     )
     # Escalation configuration
     escalation_configured = models.BooleanField(default=False, help_text="Whether escalation notifications are enabled")
     escalation_interval_days = models.PositiveIntegerField(
         null=True, blank=True,
-        help_text "How many days after the due date to escalate"
+        help_text="How many days after the due date to escalate"
     )
     # Timestamps
     created_at = models.DateTimeField(auto_now_add=True)
@@ -502,7 +569,7 @@ class ContractRenewal(models.Model):
     class Meta:
         verbose_name = "Contract Renewal"
         verbose_name_plural = "Contract Renewals"
-        ordering = ["-renewal_notice_sent"]
+        ordering = ["due_date", "pk"]
 
     def __str__(self):
         return f"Renewal – {self.contract.contract_number} (Due: {self.due_date})"
@@ -523,13 +590,13 @@ class ContractRenewal(models.Model):
     due_date = models.DateField(help_text="Date by which renewal decision is needed")
     # Notice periods
     notice_period_days = models.PositiveIntegerField(
-        default=90, help_text "Number of days before expiry to send first notice"
+        default=90, help_text="Number of days before expiry to send first notice"
     )
     # Renewal configuration
     auto_renewal = models.BooleanField(default=False, help_text="Whether the contract auto-renews")
     renewal_cost = models.DecimalField(
         max_digits=18, decimal_places=2, null=True, blank=True,
-        help_text "Expected renewal cost, if known"
+        help_text="Expected renewal cost, if known"
     )
     # Status workflow
     status = models.CharField(
@@ -543,7 +610,7 @@ class ContractRenewal(models.Model):
         "ContractSLA", blank=True, related_name="related_renewals"
     )
     # Decision notes
-    decision_notes = models.TextField(blank=True, help_text "Notes from the renewal decision process")
+    decision_notes = models.TextField(blank=True, help_text="Notes from the renewal decision process")
     # Timestamps
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -551,3 +618,16 @@ class ContractRenewal(models.Model):
     decided_by = models.ForeignKey(
         User, null=True, blank=True, on_delete=models.SET_NULL, related_name="made_renewal_decisions"
     )
+
+
+class ContractRate(models.Model):
+    contract = models.ForeignKey(Contract, on_delete=models.PROTECT, related_name="rates")
+    item_code = models.CharField(max_length=100)
+    uom = models.CharField(max_length=30)
+    unit_rate = models.DecimalField(max_digits=18, decimal_places=6)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["contract", "item_code", "uom"], name="contract_item_rate_unique"),
+            models.CheckConstraint(condition=models.Q(unit_rate__gte=0), name="contract_rate_nonnegative"),
+        ]

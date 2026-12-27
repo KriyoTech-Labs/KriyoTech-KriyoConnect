@@ -123,6 +123,8 @@ const NAV_GROUPS: NavigationGroup[] = [
           { label: "Inventory Intelligence", href: "/healthcare/inventory", icon: BriefcaseBusiness },
           { label: "Medical Assets", href: "/healthcare/assets", icon: Wrench },
           { label: "Data Import", href: "/healthcare/import", icon: Files },
+          { label: "Automation Center", href: "/healthcare/automation", icon: Workflow },
+          { label: "Supplier Contracts", href: "/healthcare/contracts", icon: ScrollText },
           { label: "Reports", href: "/healthcare/reports", icon: ChartNoAxesColumn },
           { label: "Department Access", href: "/healthcare/settings", icon: ShieldCheck },
         ],

@@ -31,7 +31,7 @@ def validation_checks(claim):
     policy = claim.policy
     authorized = (bool(claim.preauthorization_reference) and claim.preauthorized_amount is not None
                   and claim.preauthorized_amount >= claim.claimed_amount)
-    return [
+    checks = [
         rule("COVERAGE_DATES", policy.valid_from <= claim.service_date <= policy.valid_until,
              "The service date must fall within the policy period."),
         rule("COVERAGE_VERIFIED", bool(policy.verification_reference), "Record the source coverage verification."),
@@ -44,6 +44,20 @@ def validation_checks(claim):
         rule("CONTRACTUAL_NET", equal_amount(claim.expected_amount, claim.claimed_amount),
              "Claimed amount must equal gross less the contractual deduction.", claim.expected_amount, claim.claimed_amount),
     ]
+    if claim.tariff_service_code:
+        from contracts.tariffs import resolve_tariff
+        tariff = resolve_tariff(claim)
+        checks.append(rule("TARIFF_MAPPING", tariff is not None,
+                           "A single approved insurer tariff must cover this service, unit, department and service date."))
+        if tariff:
+            checks.extend([
+                rule("TARIFF_CURRENCY", tariff["currency"] == policy.branch.tenant.settings.get("healthcare_currency", "INR"),
+                     "The insurer tariff must use the workspace reporting currency."),
+                rule("TARIFF_NET", equal_amount(Decimal(tariff["expected"]), claim.expected_amount),
+                     "Net claim value must equal the mapped rate multiplied by service quantity.",
+                     tariff["expected"], claim.expected_amount),
+            ])
+    return checks
 
 
 def activity(claim, actor, action, reference="", detail=None):
@@ -65,9 +79,9 @@ def move(claim, actor, version, action, reference="", reason="", submitted_on=No
         elif status == Status.READY:
             claim.status = Status.DRAFT
     elif action == "SUBMIT" and status == Status.READY and reference:
+        InsuranceProvider.objects.select_for_update().get(pk=claim.policy.insurer_id)
         if any(check["status"] == "FAIL" for check in validation_checks(claim)):
             raise ValidationError("Resolve the claim validation findings before recording submission.")
-        InsuranceProvider.objects.select_for_update().get(pk=claim.policy.insurer_id)
         if ClaimActivity.objects.using("default").filter(action="SUBMIT", reference=reference,
                                                          claim__policy__insurer=claim.policy.insurer).exists():
             raise ValidationError("This payer submission reference is already recorded.")
@@ -99,7 +113,12 @@ def move(claim, actor, version, action, reference="", reason="", submitted_on=No
             "verification_reference": claim.policy.verification_reference,
             "preauthorization_reference": claim.preauthorization_reference,
             "references": claim.evidence,
+            "documents": [{"id": str(row.pk), "kind": row.kind, "reference": row.reference, "checksum": row.checksum_sha256}
+                          for row in claim.documents.all()],
         }
+        if claim.tariff_service_code:
+            from contracts.tariffs import resolve_tariff
+            detail["submitted_evidence"]["tariff"] = resolve_tariff(claim, frozen=False)
     if reason:
         detail["reason"] = reason
     activity(claim, actor, action, reference, detail)

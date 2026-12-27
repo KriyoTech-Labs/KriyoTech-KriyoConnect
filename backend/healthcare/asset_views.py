@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q, Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -9,6 +9,8 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from audit.models import AuditLog
+from contracts.models import Contract, ContractStatus
+from contracts.services import contract_terms
 
 from .models import AssetWorkOrder, MedicalAsset
 from .scope import lock_department_scope, require_departments, scope_to_departments, scope_to_selected_branch
@@ -47,18 +49,42 @@ class AssetInput(serializers.ModelSerializer):
 
 
 def asset_row(asset):
+    amc = amc_details(asset)
     return AssetInput(asset).data | {
         "branch": asset.branch_id,
         "work_orders": asset.work_orders.count(),
         "due_maintenance": bool(asset.next_maintenance and asset.next_maintenance <= timezone.localdate()),
         "due_calibration": bool(asset.next_calibration and asset.next_calibration <= timezone.localdate()),
+        "amc_contract": asset.amc_contract_id, "amc_version": asset.amc_version,
+        "amc": amc, "amc_end": amc["expiry_date"] if amc else asset.amc_end,
     }
 
 
-def optional_dates(data, fields):
-    for field in fields:
-        if data.get(field) == "":
-            data[field] = None
+def amc_details(asset):
+    if not asset.amc_contract_id:
+        return None
+    contract = asset.amc_contract
+    today = timezone.localdate()
+    terms = contract_terms(contract, today)
+    valid = (contract.status == ContractStatus.APPROVED and bool(contract.approved_by_id)
+             and contract.tenant_id == asset.branch.tenant_id and contract.branch_id == asset.branch_id
+             and contract.department == asset.department)
+    start, end = terms["effective_date"], terms["expiry_date"]
+    coverage = "UNAVAILABLE" if not valid or not start or not end else (
+        "UPCOMING" if today < start else "EXPIRED" if today > end else "ACTIVE")
+    return {"contract": contract.pk, "contract_number": contract.contract_number, "supplier": contract.counterparty,
+            "effective_date": start, "expiry_date": end, "coverage": coverage, "amendment": terms["amendment"]}
+
+
+def save_asset(asset):
+    try:
+        with transaction.atomic():
+            asset.save(using="default")
+    except IntegrityError:
+        duplicates = MedicalAsset.objects.using("default").filter(branch_id=asset.branch_id).exclude(pk=asset.pk)
+        if duplicates.filter(Q(serial_number=asset.serial_number) | Q(asset_tag=asset.asset_tag)).exists():
+            raise ValidationError("This serial number or asset tag is already registered in this branch.") from None
+        raise
 
 
 def payload_with_optional_dates(payload, fields):
@@ -71,7 +97,8 @@ def payload_with_optional_dates(payload, fields):
 
 class Assets(AssetAPI):
     def get(self, request):
-        rows = assets_for(request).select_related("branch").prefetch_related("work_orders").order_by("name", "asset_tag")
+        rows = assets_for(request).select_related("branch", "amc_contract").prefetch_related(
+            "work_orders", "amc_contract__rates", "amc_contract__amendments").order_by("name", "asset_tag")
         if status := request.query_params.get("status"):
             rows = rows.filter(status=status)
         if category := request.query_params.get("category"):
@@ -84,10 +111,10 @@ class Assets(AssetAPI):
         branch = self.branch(request)
         payload = payload_with_optional_dates(request.data, ("purchase_date", "warranty_end", "amc_end", "next_maintenance", "next_calibration"))
         data = inputs(AssetInput, payload)
-        optional_dates(data, ("purchase_date", "warranty_end", "amc_end", "next_maintenance", "next_calibration"))
         lock_department_scope(request)
         require_departments(request, branch, {data["department"]})
-        asset = MedicalAsset.objects.using("default").create(branch=branch, **data)
+        asset = MedicalAsset(branch=branch, **data)
+        save_asset(asset)
         AuditLog.objects.create(
             tenant=request.tenant, branch=branch, actor=request.user,
             action="healthcare.asset.created", object_type="medical_asset", object_id=str(asset.pk),
@@ -103,16 +130,57 @@ class AssetDetail(AssetAPI):
         asset = get_object_or_404(assets_for(request).select_for_update(of=("self",)), pk=pk)
         payload = payload_with_optional_dates(request.data, ("purchase_date", "warranty_end", "amc_end", "next_maintenance", "next_calibration"))
         data = inputs(AssetInput, payload)
-        optional_dates(data, ("purchase_date", "warranty_end", "amc_end", "next_maintenance", "next_calibration"))
         require_departments(request, asset.branch, {data["department"]})
+        if asset.amc_contract_id:
+            if data["department"] != asset.department:
+                raise ValidationError("Unlink the AMC contract before moving this asset to another department.")
+            if "amc_end" in data and data["amc_end"] != amc_details(asset)["expiry_date"]:
+                raise ValidationError("Linked AMC dates are managed by approved contract terms.")
+            data.pop("amc_end", None)
         for key, value in data.items():
             if key != "id":
                 setattr(asset, key, value)
-        asset.save()
+        save_asset(asset)
         AuditLog.objects.create(
             tenant=request.tenant, branch_id=asset.branch_id, actor=request.user,
             action="healthcare.asset.updated", object_type="medical_asset", object_id=str(asset.pk),
         )
+        return Response(asset_row(asset))
+
+
+class AMCInput(serializers.Serializer):
+    version = serializers.IntegerField(min_value=1)
+    contract = serializers.UUIDField(allow_null=True)
+    evidence_reference = serializers.CharField(max_length=100)
+
+
+class AssetAMC(AssetAPI):
+    @transaction.atomic
+    def patch(self, request, pk):
+        self.require(FINANCE)
+        lock_department_scope(request)
+        asset = get_object_or_404(assets_for(request).select_for_update(of=("self",)), pk=pk)
+        data = inputs(AMCInput, request.data)
+        if data["version"] != asset.amc_version:
+            raise ValidationError("This AMC link changed. Refresh before updating it.")
+        previous = str(asset.amc_contract_id) if asset.amc_contract_id else None
+        contract = None
+        if data["contract"]:
+            contract = get_object_or_404(Contract.objects.select_for_update().filter(
+                tenant=request.tenant, branch=asset.branch, department=asset.department), pk=data["contract"])
+            terms = contract_terms(contract, timezone.localdate())
+            if (contract.status != ContractStatus.APPROVED or not contract.approved_by_id or not contract.vendor_id
+                or not terms["effective_date"] or not terms["expiry_date"] or terms["expiry_date"] < timezone.localdate()):
+                raise ValidationError("Choose an approved AMC contract with current or upcoming coverage.")
+            if asset.status == MedicalAsset.Status.RETIRED:
+                raise ValidationError("Retired assets cannot receive an AMC link.")
+        asset.amc_contract = contract
+        asset.amc_version += 1
+        asset.save(update_fields=["amc_contract", "amc_version"])
+        AuditLog.objects.create(tenant=request.tenant, branch=asset.branch, actor=request.user,
+            action="healthcare.asset.amc_changed", object_type="medical_asset", object_id=str(asset.pk),
+            metadata={"previous_contract": previous, "contract": str(contract.pk) if contract else None,
+                      "version": asset.amc_version, "evidence_reference": data["evidence_reference"]})
         return Response(asset_row(asset))
 
 
@@ -149,6 +217,7 @@ class WorkOrderTransition(serializers.Serializer):
         AssetWorkOrder.Status.CANCELLED,
     ])
     completed_date = serializers.DateField(required=False)
+    next_due_date = serializers.DateField(required=False)
     expenditure = serializers.DecimalField(max_digits=16, decimal_places=2, min_value=0, required=False)
     vendor_name = serializers.CharField(max_length=160, required=False, allow_blank=True)
     reference = serializers.CharField(max_length=100, required=False, allow_blank=True)
@@ -226,8 +295,15 @@ class AssetWorkOrderDetail(AssetAPI):
         completing = next_status == AssetWorkOrder.Status.COMPLETED
         if completing and ("completed_date" not in data or "expenditure" not in data):
             raise ValidationError({"completed_date": "Completion requires both a completion date and expenditure."})
-        if not completing and ("completed_date" in data or "expenditure" in data):
+        if not completing and ({"completed_date", "expenditure", "next_due_date"} & data.keys()):
             raise ValidationError({"status": "Completion date and expenditure can only be recorded when completing work."})
+        schedule_field = {
+            AssetWorkOrder.Kind.PREVENTIVE: "next_maintenance",
+            AssetWorkOrder.Kind.CALIBRATION: "next_calibration",
+        }.get(row.kind)
+        next_due = data.get("next_due_date")
+        if next_due and (not schedule_field or next_due <= data["completed_date"]):
+            raise ValidationError({"next_due_date": "Choose a preventive or calibration due date after completion."})
 
         previous_status = row.status
         for field in ("vendor_name", "reference", "notes"):
@@ -239,6 +315,8 @@ class AssetWorkOrderDetail(AssetAPI):
             row.expenditure = data["expenditure"]
         row.version += 1
         row.save()
+        if next_due:
+            MedicalAsset.objects.using("default").filter(pk=row.asset_id).update(**{schedule_field: next_due})
         AuditLog.objects.create(
             tenant=request.tenant, branch_id=row.asset.branch_id, actor=request.user,
             action="healthcare.asset_work_order.status_changed",
@@ -249,6 +327,7 @@ class AssetWorkOrderDetail(AssetAPI):
                 "version": row.version,
                 "completed_date": row.completed_date.isoformat() if row.completed_date else None,
                 "expenditure": money(row.expenditure),
+                "next_due_date": next_due.isoformat() if next_due else None,
             },
         )
         return Response(work_order_row(row))
@@ -290,11 +369,14 @@ class AssetAlerts(AssetAPI):
         due_query = Q()
         for field, _ in fields:
             due_query |= Q(**{f"{field}__lte": window_end})
-        assets = assets_for(request).filter(due_query).exclude(status=MedicalAsset.Status.RETIRED)
+        assets = assets_for(request).filter(due_query | Q(amc_contract__isnull=False)).exclude(
+            status=MedicalAsset.Status.RETIRED).select_related("branch", "amc_contract").prefetch_related(
+                "amc_contract__rates", "amc_contract__amendments")
         rows = []
         for asset in assets.order_by("branch_id", "department", "asset_tag"):
             for field, kind in fields:
-                due_date = getattr(asset, field)
+                amc = amc_details(asset) if kind == "AMC" else None
+                due_date = amc["expiry_date"] if amc else getattr(asset, field)
                 if due_date is None or due_date > window_end:
                     continue
                 if due_date < today:

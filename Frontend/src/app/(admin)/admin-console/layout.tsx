@@ -328,6 +328,7 @@ export default function AdminLayout({
         aria-label={t("KriyoConnect admin home")}
         sx={{
           minHeight: 68,
+          flexShrink: 0,
           px: compact ? 1 : 2.25,
           display: "flex",
           alignItems: "center",
@@ -413,7 +414,16 @@ export default function AdminLayout({
       <Box
         component="nav"
         aria-label={t("Admin navigation")}
-        sx={{ flex: 1, overflowY: "auto", px: 1, py: 1 }}
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: "auto",
+          overflowX: "hidden",
+          scrollbarWidth: compact ? "thin" : undefined,
+          scrollbarGutter: compact ? "stable both-edges" : undefined,
+          px: 1,
+          py: 1,
+        }}
       >
         {groups.map((group) => {
           const items = allowed.filter((item) => item.group === group);
@@ -449,6 +459,9 @@ export default function AdminLayout({
                         minHeight: 42,
                         mb: 0.25,
                         px: compact ? 0 : 1.25,
+                        borderInlineStart: compact
+                          ? "2px solid transparent"
+                          : undefined,
                         justifyContent: compact ? "center" : "flex-start",
                         borderRadius: 1.5,
                       }}
@@ -534,6 +547,7 @@ export default function AdminLayout({
         sx={{
           m: 1,
           minWidth: 0,
+          flexShrink: 0,
           justifyContent: compact ? "center" : "flex-start",
           color: "text.secondary",
         }}

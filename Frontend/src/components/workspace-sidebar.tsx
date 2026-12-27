@@ -165,6 +165,7 @@ export function WorkspaceSidebar({
             py: 0.5,
             gap: 1,
             borderRadius: 1.25,
+            borderInlineStart: rail ? "2px solid transparent" : undefined,
             justifyContent: rail ? "center" : "flex-start",
             color: selected
               ? "var(--brand-green)"
@@ -287,8 +288,13 @@ export function WorkspaceSidebar({
                 }}
                 sx={{
                   ...sidebarControl,
-                  width: collapsed ? 24 : 32,
+                  width: collapsed ? 20 : 32,
                   height: mobile ? 44 : 36,
+                  ...(collapsed && {
+                    position: "absolute",
+                    insetInlineEnd: 0,
+                    p: 0,
+                  }),
                 }}
               >
                 {collapsed ? (
@@ -401,6 +407,7 @@ export function WorkspaceSidebar({
           overflowX: "hidden",
           pb: 1,
           scrollbarWidth: "thin",
+          scrollbarGutter: collapsed ? "stable both-edges" : undefined,
         }}
       >
         {(favorites.length > 0 || recent.length > 0) && (

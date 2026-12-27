@@ -14,7 +14,7 @@ Base URL is `/api/v1/healthcare/`. Use the workspace session or bearer token wit
 | GET exceptions/{uuid} | Exception evidence, version and history |
 | POST exceptions/{uuid} | Status, current version, evidence reference and recovered amount on recovery |
 | GET procurement | Paginated tagged supplier invoices and ERP reconciliation state |
-| POST procurement/{invoice UUID} | Department code. Tags the invoice and runs ERP reconciliation. |
+| POST procurement/{invoice UUID} | Department code and optional approved contract UUID. Contract checks validate scope, approval, supplier, currency, invoice date and item/unit rates before ERP reconciliation. Linked contracts are checked again on later Healthcare runs. |
 | GET inventory | Current expiry and low-stock results. Set `days` to 30, 60, 90 or 180. |
 | GET inventory/options | Active warehouses, packing locations, staging locations and expiry-tracked items in the selected branch |
 | POST inventory | Warehouse site, item, packing and staging locations, quantity and unique work reference. Creates and picks an ERP outbound work order. |
@@ -25,10 +25,22 @@ Base URL is `/api/v1/healthcare/`. Use the workspace session or bearer token wit
 | GET, DELETE report-schedules/{id} | Read or download the latest authorized snapshot, or remove the schedule. |
 | GET, POST assets | List or register scoped medical equipment |
 | PUT assets/{uuid} | Update an authorized scoped equipment record |
-| GET assets/overview | Asset counts, overdue schedules and open work-order expenditure |
+| GET assets/overview | Asset counts, overdue schedules, open work-order count and completed maintenance expenditure |
 | GET, POST assets/work-orders | List or open preventive, corrective or calibration work orders |
-| PATCH assets/work-orders/{uuid} | Start, complete, or cancel a work order using its current version. Completion requires a completion date and expenditure. |
+| PATCH assets/work-orders/{uuid} | Start, complete, or cancel a work order using its current version. Completion requires a completion date and expenditure. A preventive or calibration completion can supply `next_due_date` to update its corresponding schedule. |
 | GET assets/alerts | Paginated, branch/department-scoped maintenance, calibration, warranty, and AMC alerts. `days` accepts 1–365 and defaults to 30. |
+| GET, POST contracts | List scoped supplier contracts or create a draft with an approved ERP supplier and item/unit rates. |
+| GET, POST contracts/{uuid} | Read a contract or SUBMIT/APPROVE it with its current version. Approval requires a different finance user. |
+| POST contracts/{uuid}/amendments | Create a draft with base_version, effective_date, expiry_date, complete rates, reason and evidence_reference. |
+| POST contracts/{uuid}/amendments/{id} | SUBMIT or independently APPROVE with amendment version. Stale proposals and backdated changes are rejected. |
+| POST contracts/{uuid}/tariff-mappings | For insurer drafts only: version, service_code, service_unit, item_code and uom. Mappings become fixed on submission. |
+| GET, POST contracts/{uuid}/documents | List private document metadata or upload multipart file, evidence_reference and optional same-contract amendment ID. PDF/PNG/JPEG up to 10 MB; scanning must succeed. |
+| GET contracts/{uuid}/documents/{id}/download | Authenticated, currently scoped attachment download. No public storage URL; no-store and nosniff headers. |
+| PATCH assets/{uuid}/amc | Link an approved same-branch/department contract, or unlink with null. Requires AMC version and evidence_reference; Owner/Finance only. |
+| GET, POST automation | List or create review rules for revenue exceptions, maintenance, calibration or contract expiry. |
+| POST, PATCH automation/{uuid} | Run a rule or change its enabled state. |
+| GET automation/tasks | List authorized review tasks. |
+| PATCH automation/tasks/{uuid} | Complete an assigned task with its current version and an evidence reference. |
 
 Work orders start in `OPEN` and can move to `IN_PROGRESS` or `CANCELLED`; in-progress work can be completed or cancelled. Completed and cancelled work orders are terminal. Each transition requires the latest version and writes an immutable audit event. Asset alerts include overdue and due-today schedules, upcoming deadlines within the selected window, and expired warranty or AMC dates.
 

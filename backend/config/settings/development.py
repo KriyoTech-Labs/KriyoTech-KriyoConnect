@@ -26,8 +26,8 @@ if DEBUG and find_spec('debug_toolbar') is not None:
     MIDDLEWARE = ['debug_toolbar.middleware.DebugToolbarMiddleware', *MIDDLEWARE]
     INTERNAL_IPS = ['127.0.0.1', 'localhost']
 
-# Email to console
-EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+# Use configured SMTP when provided, with console output as the local default.
+EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
 
 # CORS for local frontend
 CORS_ALLOWED_ORIGINS = [

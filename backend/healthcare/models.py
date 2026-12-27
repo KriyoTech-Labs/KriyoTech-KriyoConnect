@@ -118,6 +118,7 @@ class RevenueDecision(models.Model):
 class HealthcareInvoice(models.Model):
     invoice = models.OneToOneField("invoices.Invoice", on_delete=models.PROTECT, related_name="healthcare_tag")
     department = models.SlugField(max_length=64)
+    contract = models.ForeignKey("contracts.Contract", null=True, blank=True, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
 
 
@@ -167,6 +168,9 @@ class MedicalAsset(models.Model):
     purchase_value = models.DecimalField(max_digits=16, decimal_places=2, default=0)
     warranty_end = models.DateField(null=True, blank=True)
     amc_end = models.DateField(null=True, blank=True)
+    amc_contract = models.ForeignKey("contracts.Contract", null=True, blank=True, on_delete=models.PROTECT,
+                                     related_name="medical_assets")
+    amc_version = models.PositiveIntegerField(default=1)
     next_maintenance = models.DateField(null=True, blank=True)
     next_calibration = models.DateField(null=True, blank=True)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.ACTIVE)
@@ -212,6 +216,9 @@ class AssetWorkOrder(models.Model):
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    supplier_invoice = models.ForeignKey("invoices.Invoice", null=True, blank=True, on_delete=models.PROTECT,
+                                        related_name="healthcare_maintenance_orders")
+
     class Meta:
         constraints = [
             models.CheckConstraint(condition=models.Q(expenditure__gte=0), name="health_asset_expenditure_nonnegative"),
@@ -219,5 +226,40 @@ class AssetWorkOrder(models.Model):
         indexes = [models.Index(fields=["scheduled_date", "status"], name="health_asset_work_idx")]
 
 
+class HealthcareAutomation(models.Model):
+    branch = models.ForeignKey("tenants.Branch", on_delete=models.PROTECT)
+    department = models.SlugField(max_length=64)
+    name = models.CharField(max_length=100)
+    trigger = models.CharField(max_length=24, choices=[
+        ("REVENUE_EXCEPTION", "Revenue exception detected"),
+        ("MAINTENANCE_DUE", "Asset maintenance due"),
+        ("CALIBRATION_DUE", "Asset calibration due"),
+        ("CONTRACT_EXPIRING", "Contract expiring"),
+    ])
+    assignee = models.ForeignKey("accounts.Membership", on_delete=models.PROTECT)
+    lookahead_days = models.PositiveSmallIntegerField(default=0)
+    due_days = models.PositiveSmallIntegerField(default=3)
+    enabled = models.BooleanField(default=True)
+    last_run = models.DateTimeField(null=True)
+
+
+class HealthcareReviewTask(models.Model):
+    rule = models.ForeignKey(HealthcareAutomation, on_delete=models.PROTECT)
+    occurrence = models.CharField(max_length=100)
+    source_id = models.CharField(max_length=64)
+    assignee = models.ForeignKey("accounts.Membership", on_delete=models.PROTECT)
+    due_on = models.DateField()
+    status = models.CharField(max_length=12, choices=[("OPEN", "Open"), ("COMPLETED", "Completed")], default="OPEN")
+    reference = models.CharField(max_length=100, blank=True)
+    version = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["rule", "occurrence"], name="health_review_task_occurrence")]
+
+
 from .claim_models import ClaimActivity, ClaimSettlement, InsuranceClaim, InsurancePolicy, InsuranceProvider  # noqa: E402, F401
+from .delivery_models import (AssetActivity, AssetPartUsage, HealthcareBudget, ClaimDocument, HealthcareRoleGrant,
+    HealthcarePatient, PatientConsent, HealthcarePractitioner, PractitionerAvailability, HealthcareAppointment,
+    HealthcareBed, HealthcareEncounter, HealthcareLabTest, HealthcareLabOrder, HealthcarePrescription, HealthcareDuty,
+    HealthcareConnection, HealthcareSyncJob, HealthcareTelemetry)
 

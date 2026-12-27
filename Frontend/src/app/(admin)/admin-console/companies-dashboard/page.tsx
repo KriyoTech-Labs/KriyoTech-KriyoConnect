@@ -213,12 +213,12 @@ export default function CompaniesDashboardPage() {
           break;
         case "extend_trial":
           response = await apiFetch(
-            `/admin/companies/${actionCompany.id}/lifecycle/change`,
+            `/admin/companies/${actionCompany.id}/trial/extend`,
             {
               method: "POST",
               body: JSON.stringify({
-                status: "TRIAL",
-                reason: "Trial extended by super admin",
+                subscription_id: actionCompany.subscription?.id,
+                trial_ends_at: actionCompany.subscription?.trial_ends_at,
               }),
             },
           );
@@ -249,6 +249,13 @@ export default function CompaniesDashboardPage() {
         const err = await response.json().catch(() => ({}));
         throw new Error(err.error || err.detail || "Action failed");
       }
+      let successMessage = t("Action completed successfully");
+      if (actionType === "extend_trial" && response) {
+        const { trial_ends_at } = await response.json();
+        successMessage = t("Trial extended through {date}.", {
+          date: new Date(trial_ends_at).toLocaleString("en-IN"),
+        });
+      }
       if (actionType === "grant_kriyohr_trial") {
         setGrantKriyohrOpen(false);
         setKriyohrTrialDays("14");
@@ -256,7 +263,7 @@ export default function CompaniesDashboardPage() {
       }
       setActionCompany(null);
       setActionType(null);
-      setActionMessage("Action completed successfully");
+      setActionMessage(successMessage);
       await load();
     } catch (error) {
       setActionMessage(
@@ -351,7 +358,7 @@ export default function CompaniesDashboardPage() {
           <ProviderMessage message={message} />
         </UiAlert>
       )}
-      {actionMessage && (
+      {actionMessage && !actionCompany && (
         <UiAlert
           role="status"
           className="mt-4 border-emerald-200 bg-emerald-50 text-sm text-emerald-900"
@@ -598,6 +605,7 @@ export default function CompaniesDashboardPage() {
                           onClick={() => handleAction(company, "extend_trial")}
                           disabled={
                             actionLoading ||
+                            !company.subscription?.id ||
                             company.subscription?.status !== "TRIAL"
                           }
                           className="p-1.5 rounded hover:bg-slate-100 text-slate-500 hover:text-blue-600"
@@ -829,9 +837,10 @@ export default function CompaniesDashboardPage() {
         <Dialog
           open
           onOpenChange={(open) => {
-            if (!open) {
+            if (!open && !actionLoading) {
               setActionCompany(null);
               setActionType(null);
+              setActionMessage("");
             }
           }}
         >
@@ -847,9 +856,14 @@ export default function CompaniesDashboardPage() {
                       : t("Action")}
               </DialogTitle>
               <DialogDescription>
-                {t("Are you sure you want to perform this action on {name}?", {
-                  name: actionCompany.name,
-                })}
+                {actionType === "extend_trial"
+                  ? t(
+                      "Add 14 days to the trial for {name}. If it has expired, the 14 days start today.",
+                      { name: actionCompany.name },
+                    )
+                  : t("Are you sure you want to perform this action on {name}?", {
+                      name: actionCompany.name,
+                    })}
               </DialogDescription>
             </DialogHeader>
             {actionMessage && (
@@ -866,6 +880,7 @@ export default function CompaniesDashboardPage() {
                 onClick={() => {
                   setActionCompany(null);
                   setActionType(null);
+                  setActionMessage("");
                 }}
                 disabled={actionLoading}
               >

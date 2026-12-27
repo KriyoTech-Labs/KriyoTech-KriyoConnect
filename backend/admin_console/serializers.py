@@ -81,6 +81,11 @@ class SubscriptionSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 
+class TrialExtensionSerializer(serializers.Serializer):
+    subscription_id = serializers.UUIDField()
+    trial_ends_at = serializers.DateTimeField(allow_null=True)
+
+
 class UsageSerializer(serializers.ModelSerializer):
     tenant_name = serializers.CharField(source='tenant.name', read_only=True)
 

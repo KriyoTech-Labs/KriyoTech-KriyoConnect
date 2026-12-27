@@ -140,6 +140,56 @@ test("opens a collapsed submenu and restores the preference after reload", async
   ).toHaveAttribute("href", "/fleet/trucks");
 });
 
+test("centers collapsed workspace icons with and without submenus", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "Desktop sidebar");
+  await page.addInitScript(() => {
+    localStorage.setItem("kriyopay_access", "workspace-access");
+    localStorage.setItem("kriyopay_workspace", "example-logistics");
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  const sidebar = page.getByRole("navigation", {
+    name: "Workspace navigation",
+  });
+  const logo = page.getByRole("link", { name: "KriyoConnect overview" });
+  const fleet = sidebar.getByRole("link", {
+    name: "Fleet Management",
+    exact: true,
+  });
+  const arrow = sidebar.getByRole("button", {
+    name: "Open Fleet Management sub-features",
+  });
+
+  await expect
+    .poll(async () => {
+      const logoBox = (await logo.boundingBox())!;
+      const center = logoBox.x + logoBox.width / 2;
+      const centers = await sidebar.getByRole("link").evaluateAll((links) =>
+        links.map((link) => {
+          const { x, width } = link
+            .querySelector("svg, img")!
+            .getBoundingClientRect();
+          return x + width / 2;
+        }),
+      );
+      return Math.max(
+        ...centers.map((iconCenter) => Math.abs(iconCenter - center)),
+      );
+    })
+    .toBeLessThanOrEqual(1);
+
+  const fleetIcon = (await fleet.locator("svg, img").first().boundingBox())!;
+  const arrowBox = (await arrow.boundingBox())!;
+  expect(fleetIcon.x + fleetIcon.width).toBeLessThanOrEqual(arrowBox.x);
+  await arrow.click();
+  await expect(
+    page.getByRole("dialog", { name: "Fleet Management" }),
+  ).toBeVisible();
+});
+
 test("searches authorized pages, persists favorites and navigates with the keyboard", async ({
   page,
   isMobile,

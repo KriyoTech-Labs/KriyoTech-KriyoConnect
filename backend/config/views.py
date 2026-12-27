@@ -57,12 +57,19 @@ class BaseErrorView(View):
             )
 
         # Fallback HTML response
+        from django.template import TemplateDoesNotExist
         from django.template.loader import render_to_string
-        html = render_to_string(
-            "errors/base.html",
-            {"status_code": self.status_code, "error_code": self.error_code, "message": self.message},
-            request=request,
-        )
+        try:
+            html = render_to_string(
+                "errors/base.html",
+                {"status_code": self.status_code, "error_code": self.error_code, "message": self.message},
+                request=request,
+            )
+        except TemplateDoesNotExist:
+            from django.utils.html import format_html
+            html = format_html("<!doctype html><html><head><title>{}</title></head>"
+                               "<body><h1>{}</h1><p>{}</p></body></html>",
+                               self.status_code, self.status_code, self.message)
         from django.http import HttpResponse
         return HttpResponse(html, status=self.status_code, content_type="text/html")
 

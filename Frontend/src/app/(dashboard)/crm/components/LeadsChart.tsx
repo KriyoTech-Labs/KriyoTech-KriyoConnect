@@ -6,19 +6,15 @@ import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell, Legend,
 } from "recharts";
 import { UiBox, UiH3, UiText, UiTabs, UiTabList, UiTab, UiTabPanel, UiSkeleton } from "@/components/product-ui";
-import { dashboardApi, leadsApi } from "@/lib/crm-api";
+import { dashboardApi } from "@/lib/crm-api";
 
 interface LeadsChartProps {
   dateRange?: number;
-  owner?: string;
   showDetails?: boolean;
 }
 
-const COLORS = ['#16734A', '#2C9667', '#8AD0AC', '#AA8B52', '#786B45', '#9C9D89'];
-
-export function LeadsChart({ dateRange = 30, owner, showDetails = false }: LeadsChartProps) {
+export function LeadsChart({ dateRange = 30, showDetails = false }: LeadsChartProps) {
   const [data, setData] = useState<Array<{ date: string; count: number }>>([]);
-  const [statusData, setStatusData] = useState<Array<{ stage: string; count: number; rate: number }>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -28,25 +24,8 @@ export function LeadsChart({ dateRange = 30, owner, showDetails = false }: Leads
       setLoading(true);
       setError('');
       try {
-        const [timeseriesRes, funnelRes] = await Promise.all([
-          dashboardApi.timeseries(dateRange),
-          dashboardApi.funnel(),
-        ]);
-        if (!active) return;
-
-        // Filter by owner if specified
-        let filteredTimeseries = timeseriesRes.leads_over_time || [];
-        if (owner) {
-          // In a real app, you'd filter server-side
-          // For now, we'll just use all data
-        }
-
-        setData(filteredTimeseries.map((d: any) => ({
-          date: d.date,
-          count: d.count,
-        })));
-
-        setStatusData(funnelRes || []);
+        const result = await dashboardApi.timeseries(dateRange);
+        if (active) setData(result.leads_over_time || []);
       } catch (e) {
         if (active) setError(e instanceof Error ? e.message : 'Failed to load chart data');
       } finally {
@@ -56,7 +35,7 @@ export function LeadsChart({ dateRange = 30, owner, showDetails = false }: Leads
 
     fetchData();
     return () => { active = false; };
-  }, [dateRange, owner]);
+  }, [dateRange]);
 
   if (loading) {
     return (
@@ -110,7 +89,11 @@ export function LeadsChart({ dateRange = 30, owner, showDetails = false }: Leads
         )}
       </UiBox>
 
-      <UiTabs defaultValue="area" variant="fullWidth" sx={{ mb: 3 }}>
+      {data.length === 0 ? (
+        <UiBox sx={{ display: "grid", placeItems: "center", minHeight: 220, color: "text.secondary", textAlign: "center" }}>
+          No leads created in this period.
+        </UiBox>
+      ) : <UiTabs defaultValue="area" variant="fullWidth" sx={{ mb: 3 }}>
         <UiTabList>
           <UiTab value="area">Area</UiTab>
           <UiTab value="line">Line</UiTab>
@@ -203,14 +186,14 @@ export function LeadsChart({ dateRange = 30, owner, showDetails = false }: Leads
             </BarChart>
           </ResponsiveContainer>
         </UiTabPanel>
-      </UiTabs>
+      </UiTabs>}
 
       {showDetails && data.length > 0 && (
         <UiBox sx={{ mt: 4, p: 2, bg: 'background.default', borderRadius: 1 }}>
           <UiH3 sx={{ mb: 2 }}>Summary</UiH3>
-          <UiBox sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 2 }}>
+          <UiBox sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 115px), 1fr))', gap: 1 }}>
             <MetricItem label="Total Leads" value={data.reduce((sum, d) => sum + d.count, 0)} />
-            <MetricItem label="Avg/Day" value={Math.round(data.reduce((sum, d) => sum + d.count, 0) / data.length)} />
+            <MetricItem label="Avg. per active day" value={Math.round(data.reduce((sum, d) => sum + d.count, 0) / data.length)} />
             <MetricItem label="Peak Day" value={Math.max(...data.map(d => d.count))} />
             <MetricItem label="Trend" value={data.length > 1 ? (data[data.length - 1].count > data[0].count ? '↑ Up' : '↓ Down') : '—'} />
           </UiBox>

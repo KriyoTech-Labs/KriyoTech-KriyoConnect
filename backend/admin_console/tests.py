@@ -15,6 +15,7 @@ from rest_framework.test import APITestCase
 from rest_framework_simplejwt.tokens import AccessToken
 
 from accounts.models import Invitation, Membership
+from accounts.workspace_access import workspace_access_denial
 from tenants.models import Tenant
 
 from .billing import verify_checkout_signature, verify_webhook_signature
@@ -51,11 +52,73 @@ class AdminConsoleTests(APITestCase):
 
     def test_company_dashboard_returns_payment_totals(self):
         tenant = Tenant.objects.create(name='Dashboard Works', workspace_key='dashboard-works')
-        Subscription.objects.create(tenant=tenant, plan=self.plan, status=Subscription.Status.ACTIVE)
+        subscription = Subscription.objects.create(tenant=tenant, plan=self.plan, status=Subscription.Status.ACTIVE)
+        other_tenant = Tenant.objects.create(name='Other Company', workspace_key='other-company')
         response = self.client.get('/api/v1/admin/dashboard/companies?sort=-created_at&page=1&page_size=25')
         self.assertEqual(response.status_code, 200, response.data)
-        company = next(row for row in response.data['results'] if row['id'] == str(tenant.pk))
+        companies = {row['id']: row for row in response.data['results']}
+        self.assertIn(str(other_tenant.pk), companies)
+        company = companies[str(tenant.pk)]
         self.assertEqual(company['total_paid_paise'], 0)
+        self.assertEqual(company['subscription']['id'], str(subscription.pk))
+        empty = self.client.get('/api/v1/admin/dashboard/companies?q=no-matching-companies')
+        self.assertEqual(empty.status_code, 200)
+        self.assertEqual(empty.data['results'], [])
+
+    def test_trial_extension_uses_the_later_of_now_and_current_expiry(self):
+        now = timezone.now()
+        for days_until_expiry in (-5, 5, None):
+            with self.subTest(days_until_expiry=days_until_expiry):
+                tenant = Tenant.objects.create(workspace_key=f'trial-{days_until_expiry}')
+                previous_end = now + timedelta(days=days_until_expiry) if days_until_expiry is not None else None
+                subscription = Subscription.objects.create(
+                    tenant=tenant, plan=self.plan, status=Subscription.Status.TRIAL,
+                    trial_ends_at=previous_end, current_period_end=previous_end,
+                )
+                if days_until_expiry == -5:
+                    self.assertIn('read-only', workspace_access_denial(tenant, method='POST', now=now))
+                url = f'/api/v1/admin/companies/{tenant.pk}/trial/extend'
+                data = {
+                    'subscription_id': str(subscription.pk),
+                    'trial_ends_at': previous_end.isoformat() if previous_end else None,
+                }
+                with patch('admin_console.views.timezone.now', return_value=now):
+                    response = self.client.post(url, data, format='json')
+                    retry = self.client.post(url, data, format='json')
+                self.assertEqual(response.status_code, 200, response.data)
+                self.assertEqual(retry.status_code, 409, retry.data)
+
+                expected_end = max(now, previous_end or now) + timedelta(days=14)
+                subscription.refresh_from_db()
+                self.assertEqual(subscription.status, Subscription.Status.TRIAL)
+                self.assertEqual(subscription.trial_ends_at, expected_end)
+                self.assertEqual(subscription.current_period_end, expected_end)
+                self.assertEqual(response.data['trial_ends_at'], expected_end)
+                self.assertIsNone(workspace_access_denial(tenant, method='POST', now=now))
+                event = AdminAuditLog.objects.get(tenant=tenant, action='COMPANY_TRIAL_EXTENDED')
+                self.assertEqual(event.actor, self.staff_user)
+                self.assertEqual(event.metadata['previous_trial_ends_at'], data['trial_ends_at'])
+                self.assertEqual(event.metadata['trial_ends_at'], expected_end.isoformat())
+
+    def test_trial_extension_rejects_stale_subscriptions_and_unprivileged_staff(self):
+        tenant = Tenant.objects.create(workspace_key='trial-now-paid')
+        old_trial = Subscription.objects.create(tenant=tenant, plan=self.plan, status=Subscription.Status.TRIAL)
+        current = Subscription.objects.create(tenant=tenant, plan=self.plan, status=Subscription.Status.ACTIVE)
+        url = f'/api/v1/admin/companies/{tenant.pk}/trial/extend'
+        data = {'subscription_id': str(old_trial.pk), 'trial_ends_at': None}
+        self.assertEqual(self.client.post(url, data, format='json').status_code, 409)
+
+        current.status = Subscription.Status.TRIAL
+        current.save(update_fields=['status'])
+        self.assertEqual(self.client.post(url, data, format='json').status_code, 409)
+        self.staff.role = AdminStaff.Role.READ_ONLY
+        self.staff.save(update_fields=['role'])
+        authenticate_staff(self.client, self.staff)
+        data['subscription_id'] = str(current.pk)
+        self.assertEqual(self.client.post(url, data, format='json').status_code, 403)
+        current.refresh_from_db()
+        self.assertIsNone(current.trial_ends_at)
+        self.assertFalse(AdminAuditLog.objects.filter(tenant=tenant, action='COMPANY_TRIAL_EXTENDED').exists())
 
     def test_bootstrap_command_creates_one_high_entropy_super_admin_and_refuses_reuse(self):
         self.staff.delete()

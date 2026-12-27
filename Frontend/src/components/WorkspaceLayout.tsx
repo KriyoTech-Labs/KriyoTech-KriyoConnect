@@ -217,6 +217,7 @@ function pageLink(
           py: 0.5,
           gap: 1,
           borderRadius: 1.25,
+          borderInlineStart: rail ? "2px solid transparent" : undefined,
           justifyContent: rail ? "center" : "flex-start",
           color: selected
             ? "var(--brand-green)"
@@ -313,7 +314,8 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   );
   const [workspaceSidebarCollapsed, setWorkspaceSidebarCollapsed] = useState(false);
   const [crmSidebarCollapsed, setCrmSidebarCollapsed] = useState(true);
-  const sidebarCollapsed = isCrm ? crmSidebarCollapsed : workspaceSidebarCollapsed;
+  const sidebarCollapsed =
+    desktop && (isCrm ? crmSidebarCollapsed : workspaceSidebarCollapsed);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
@@ -810,8 +812,13 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
                 }}
                 sx={{
                   ...sidebarControl,
-                  width: sidebarCollapsed ? 24 : 32,
+                  width: sidebarCollapsed ? 20 : 32,
                   height: 36,
+                  ...(sidebarCollapsed && {
+                    position: "absolute",
+                    insetInlineEnd: 0,
+                    p: 0,
+                  }),
                 }}
               >
                 {sidebarCollapsed ? (
@@ -924,7 +931,7 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
                 ...sidebarSurface,
                 pt: 1.5,
                 pb: 0.5,
-                px: sidebarCollapsed ? 0.75 : 1.5,
+                px: sidebarCollapsed ? 0.25 : 1.5,
               },
             }}
           >
@@ -980,6 +987,9 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
                   overflowX: "hidden",
                   pb: 1,
                   scrollbarWidth: "thin",
+                  scrollbarGutter: sidebarCollapsed
+                    ? "stable both-edges"
+                    : undefined,
                 }}
               >
                 {(favoriteEntries.length > 0 || recentEntries.length > 0) && (
@@ -1178,6 +1188,59 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
               </Box>
             </Box>
           </Drawer>
+
+          <Popover
+            open={Boolean(visiblePopup)}
+            anchorEl={visiblePopup?.anchor}
+            onClose={() => setPopup(null)}
+            anchorOrigin={{
+              vertical: sidebarCollapsed ? "top" : "bottom",
+              horizontal: sidebarCollapsed ? "right" : "left",
+            }}
+            transformOrigin={{ vertical: "top", horizontal: "left" }}
+            transitionDuration={0}
+            slotProps={{
+              paper: {
+                id: `${idRef.current}-panel`,
+                role: "dialog",
+                "aria-label": visiblePopup ? t(visiblePopup.label) : undefined,
+                sx: {
+                  ...sidebarSurface,
+                  p: 0.75,
+                  ml: sidebarCollapsed ? 0.75 : 0,
+                  minWidth: 210,
+                  maxWidth: "calc(100vw - 32px)",
+                  maxHeight: "min(420px, calc(100dvh - 32px))",
+                  border: "1px solid var(--rail-line)",
+                  borderRadius: 2,
+                },
+              },
+            }}
+          >
+            {visiblePopup && (
+              <>
+                <Box component="h2" sx={{ ...sectionTitle, mt: 0.25 }}>
+                  {t(visiblePopup.label)}
+                </Box>
+                {visiblePopup.items
+                  .filter((item) => navigation.byPath.has(item.href))
+                  .map((item, index) => (
+                    <Box key={item.href}>
+                      {pageLink(item, false, false, index === 0, false, {
+                        active,
+                        pathname,
+                        t,
+                        router,
+                        summary: financeBranch ? null : summary,
+                        collapsed: sidebarCollapsed,
+                        mobile: !desktop,
+                        navigate,
+                      })}
+                    </Box>
+                  ))}
+              </>
+            )}
+          </Popover>
 
           {/* Top App Bar */}
           <DashboardAppBar position="sticky" elevation={0}>

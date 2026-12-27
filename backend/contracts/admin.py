@@ -16,7 +16,6 @@ from .models import (
     ContractSLA,
     ContractRenewal,
 )
-from .models import ContractRiskSeverity  # noqa (if referenced)
 
 # Admin setups can be expanded per phase
 
@@ -44,7 +43,6 @@ class ContractAdmin(admin.ModelAdmin):
     list_filter = ["status", "contract_type", "risk_rating", "created_at"]
     search_fields = ["title", "contract_number", "counterparty", "department"]
     readonly_fields = ["created_at", "updated_at"]
-    filter_horizontal = ["tags"]
 
 
 @admin.register(ContractDocument)

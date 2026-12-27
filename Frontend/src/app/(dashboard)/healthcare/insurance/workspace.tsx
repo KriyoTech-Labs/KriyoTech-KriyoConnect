@@ -1,8 +1,10 @@
 "use client";
 
-import Link from "next/link";
+import { OverviewHeader } from "../overview";
+import { WorkspacePanel as UiCard, WorkspacePanelBody as UiCardContent } from "../workspace-panel";
+import panelStyles from "../workspace-panel.module.css";
 import { useContext, useState, type FormEvent, type ReactNode } from "react";
-import { UiAlert, UiButton, UiCard, UiCardContent, UiH1, UiH2, UiInput, UiSelect } from "@/components/product-ui";
+import { UiAlert, UiButton, UiH2, UiInput, UiSelect } from "@/components/product-ui";
 import { WorkspaceAccessContext } from "@/components/workspace-access-context";
 import { activeBranchId } from "@/lib/api";
 import { canOpenWorkspacePage } from "@/lib/navigation-access";
@@ -21,6 +23,8 @@ type Receipt = { id: string; reference: string; amount: string; status: string; 
   received_on?: string; journal_status?: string;
   cash_account?: { code: string; name: string }; receivable_account?: { code: string; name: string } };
 type ClaimDetail = Claim & { billed_amount: string; contractual_deduction: string; preauthorization_reference: string;
+  tariff_service_code: string; tariff_unit: string; tariff_quantity: string | null;
+  tariff: { contract_number: string; unit_rate: string; quantity: string; expected: string; amendment: number | null } | null;
   preauthorized_amount: string | null; evidence: Record<string, string>; checks: Check[];
   history: { action: string; reference: string; detail: { reason?: string; checks?: Check[] }; created_at: string }[];
   settlements: Receipt[] };
@@ -60,8 +64,8 @@ function ClaimEditor({ claim, policies, busy, submit }: {
   claim?: ClaimDetail; policies: Policy[]; busy: boolean; submit: (values: object) => void;
 }) {
   return <Form busy={busy} button={claim ? "Save claim changes" : "Create claim"} submit={(values) => {
-    const { invoice, service, referral, preauthorized_amount, ...fields } = values;
-    submit({ ...fields, preauthorized_amount: preauthorized_amount || null,
+    const { invoice, service, referral, preauthorized_amount, tariff_quantity, ...fields } = values;
+    submit({ ...fields, preauthorized_amount: preauthorized_amount || null, tariff_quantity: tariff_quantity || null,
       ...(claim ? { version: claim.version } : {}),
       evidence: Object.fromEntries(Object.entries({ invoice, service, referral }).filter((entry) => entry[1])) });
   }}>
@@ -73,6 +77,10 @@ function ClaimEditor({ claim, policies, busy, submit }: {
     <Input name="billed_amount" title="Gross billed amount" type="number" value={claim?.billed_amount} />
     <Input name="contractual_deduction" title="Contractual deduction" type="number" value={claim?.contractual_deduction ?? "0"} />
     <Input name="claimed_amount" title="Claimed amount" type="number" value={claim?.claimed_amount} />
+    <Input name="tariff_service_code" title="Tariff service code" value={claim?.tariff_service_code} required={false} />
+    <Input name="tariff_unit" title="Tariff service unit" value={claim?.tariff_unit} required={false} />
+    <Field label="Tariff service quantity"><UiInput name="tariff_quantity" type="number" min="0.001" step="0.001"
+      defaultValue={claim?.tariff_quantity ?? ""} /></Field>
     <Input name="preauthorization_reference" title="Preauthorization reference" value={claim?.preauthorization_reference} required={false} />
     <Input name="preauthorized_amount" title="Preauthorized amount" type="number" value={claim?.preauthorized_amount ?? undefined} required={false} />
     <Input name="invoice" title="Invoice evidence reference" value={claim?.evidence.invoice} required={false} />
@@ -91,6 +99,11 @@ function ClaimRecord({ claim, accounts, loadAccounts, accountPage, setAccountPag
   return <UiCard><UiCardContent className="space-y-4">
     <UiH2>{claim.source_reference} · {nice(claim.status)}</UiH2>
     <p>{claim.payer} · {claim.department} · Expected {claim.expected} · Received {claim.received} · Outstanding {claim.outstanding}</p>
+    {claim.tariff && <section className="space-y-2" aria-label="Applied insurer tariff">
+      <h3>Applied insurer tariff</h3>
+      <p>{claim.tariff.contract_number} · Rate {claim.tariff.unit_rate} × {claim.tariff.quantity} · Net {claim.tariff.expected}</p>
+      {claim.workflow_status === "SUBMITTED" && <p>Tariff evidence retained from the recorded submission.</p>}
+    </section>}
     <Table headings={["Rule", "Result", "Details"]} rows={claim.checks.map((check) => [nice(check.rule_code), nice(check.status), check.message])} />
     {draft && writable && <details><summary>Edit claim evidence</summary><ClaimEditor key={claim.version} claim={claim} policies={[]}
       busy={busy} submit={(data) => { void change(endpoint, data, "Claim updated.", "PUT"); }} /></details>}
@@ -200,15 +213,14 @@ export function InsuranceWorkspace() {
   if (!access) return <p role="status">Loading workspace access…</p>;
   if (!allowed) return <UiAlert role="alert">Insurance Claims Intelligence is unavailable for this workspace or role.</UiAlert>;
   return <main className="mx-auto max-w-screen-2xl space-y-5 px-4 py-5 sm:px-6">
-    <Link href="/healthcare" className="underline">Healthcare</Link>
-    <UiH1>Insurance Claims Intelligence</UiH1>
+    <OverviewHeader access={access} section="insurance" />
     <Load state={options}>{(settings) => <>
       <Field label="Branch"><UiSelect value={branch} onChange={(event) => {
         setBranch(event.target.value); setSelected(""); setVerify(""); setListPage(1); setPolicyPage(1);
       }}><option value="">All accessible branches</option>
         {settings.branches.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
       </UiSelect></Field>
-      <nav aria-label="Insurance sections" className="flex flex-wrap gap-3">
+      <nav aria-label="Insurance sections" className={panelStyles.tabs}>
         {(["claims", "policies", "providers", "aging"] as const).map((section) =>
           <UiButton key={section} aria-pressed={tab === section} onClick={() => setTab(section)}>{nice(section)}</UiButton>)}
       </nav>

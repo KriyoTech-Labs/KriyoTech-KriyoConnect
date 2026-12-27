@@ -450,7 +450,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
                 ...sidebarSurface,
                 pt: 1.5,
                 pb: 0.5,
-                px: sidebarCollapsed ? 0.75 : 1.5,
+                px: sidebarCollapsed ? 0.25 : 1.5,
               },
             }}
           >

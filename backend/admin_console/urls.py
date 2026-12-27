@@ -19,6 +19,7 @@ from .staff_views import AdminStaffList, RevokeAdminSessions, AdminStaffUpdate
 from .company_operations import CompanyMemberAccess, CompanyOwnershipTransfer, CompanyMemberRecovery
 from .attention import AdminAttention
 from .views import AdminDashboard, AdminMe, AdminPasswordChange, AuditLogs, BillingInvoices, CompanyBulkLifecycleChange, CompanyDashboard, CompanyDetail, CompanyEntitlements, CompanyImpersonate, CompanyInvitationResend, CompanyLifecycle, CompanyLifecycleChange, CompanyListCreate, CompanySavedViews, SavedCompanyViewDetail, CompanyNotes, CompanyNoteComplete, APIKeyAuditLog, APIKeyDetail, APIKeyListCreate, APIKeyRotate, AnnouncementDetail, AnnouncementListCreate, AnnouncementReadLog, AnnouncementSend, CouponAuditLog, CouponDetail, CouponListCreate, CouponValidate, FailedLoginList, FailedLoginStats, AdminSessionList, AdminSessionRevoke, GDPRRequestListCreate, GDPRRequestDetail, SecurityAlertListCreate, SecurityAlertDetail, FeatureFlagAuditLog, FeatureFlagDetail, FeatureFlagListCreate, Features, OfflinePaymentRecord, PaymentRefundCreate, Payments, PlanDetail, PlanFeatures, Plans, RazorpayEvents, Refunds, SecurityDashboard, Subscriptions, SuperAdminCreate, Usage, WebhookDeliveryList, WebhookEndpointAuditLog, WebhookEndpointDetail, WebhookEndpointListCreate, WebhookTestSend
+from .views import CompanyTrialExtension
 from .views_billing_operations import DunningLogsList, DunningPaymentsList, DunningProcessView, DunningRetryPayment, DunningScheduleDetail, DunningScheduleList, DunningScheduleListCreate, DunningStats, DunningSuspendTenant
 from .views_analytics import RevenueOverview, MRRTrend, ChurnAnalysis, ExpansionRevenue, PlanDistribution, TopCompanies, PaymentHealth, KriyoHRDashboard, KriyoHRPayments
 from .views_configuration import (
@@ -111,6 +112,7 @@ urlpatterns = [
     path("companies/<uuid:tenant_id>/products", ProductAccessView.as_view()),
     path("companies/<uuid:tenant_id>/lifecycle", CompanyLifecycle.as_view()),
     path("companies/<uuid:tenant_id>/lifecycle/change", CompanyLifecycleChange.as_view()),
+    path("companies/<uuid:tenant_id>/trial/extend", CompanyTrialExtension.as_view()),
     path("companies/<uuid:tenant_id>/impersonate", CompanyImpersonate.as_view()),
     # White Label
     path('whitelabel/companies', WhiteLabelCompanyListView.as_view()),

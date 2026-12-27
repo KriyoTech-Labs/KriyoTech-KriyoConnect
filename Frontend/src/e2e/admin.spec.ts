@@ -74,6 +74,44 @@ test("opens staff billing, audit, and branding pages", async ({ page }) => {
   await expectNoPageOverflow(page);
 });
 
+test("centers collapsed admin icons when the navigation scrolls", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "Desktop sidebar");
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.addInitScript(() => {
+    localStorage.setItem("kriyopay_access", "staff-access");
+  });
+  await page.goto("/admin-console");
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  const sidebar = page.getByRole("navigation", { name: "Admin navigation" });
+  const logo = page.getByRole("link", { name: "KriyoConnect admin home" });
+
+  await expect
+    .poll(() => sidebar.evaluate((nav) => nav.scrollHeight > nav.clientHeight))
+    .toBe(true);
+  await expect
+    .poll(async () => {
+      const logoBox = (await logo.boundingBox())!;
+      const center = logoBox.x + logoBox.width / 2;
+      const centers = await sidebar.getByRole("link").evaluateAll((links) =>
+        links.map((link) => {
+          const { x, width } = link
+            .querySelector("svg")!
+            .getBoundingClientRect();
+          return x + width / 2;
+        }),
+      );
+      return Math.max(
+        ...centers.map((iconCenter) => Math.abs(iconCenter - center)),
+      );
+    })
+    .toBeLessThanOrEqual(1);
+  await sidebar.getByRole("link", { name: "Companies", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin-console\/companies$/);
+});
+
 test("finds the chatbot and manages its plan entitlement", async ({
   page,
   api,

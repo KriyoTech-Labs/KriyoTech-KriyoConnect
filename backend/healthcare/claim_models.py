@@ -59,6 +59,9 @@ class InsuranceClaim(models.Model):
     preauthorization_reference = models.CharField(max_length=100, blank=True)
     preauthorized_amount = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True)
     evidence = models.JSONField(default=dict, blank=True)
+    tariff_service_code = models.SlugField(max_length=100, blank=True)
+    tariff_unit = models.CharField(max_length=30, blank=True)
+    tariff_quantity = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
     first_submitted_on = models.DateField(null=True)
     version = models.PositiveIntegerField(default=1)
@@ -74,6 +77,10 @@ class InsuranceClaim(models.Model):
             models.CheckConstraint(condition=models.Q(billed_amount__gt=0, claimed_amount__gt=0,
                 contractual_deduction__gte=0, contractual_deduction__lt=models.F("billed_amount")),
                 name="health_claim_amounts_valid"),
+            models.CheckConstraint(condition=models.Q(tariff_service_code="", tariff_unit="", tariff_quantity__isnull=True)
+                | (~models.Q(tariff_service_code="") & ~models.Q(tariff_unit="")
+                   & models.Q(tariff_quantity__gt=0, tariff_quantity__isnull=False)),
+                name="health_claim_tariff_complete"),
         ]
         indexes = [models.Index(fields=["status", "first_submitted_on"])]
 

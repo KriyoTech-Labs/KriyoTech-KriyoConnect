@@ -80,6 +80,7 @@ export function PipelineChart({ dateRange = 30, owner, showDetails = false, show
   const allStages = pipelineData.flatMap(p => 
     p.stages.map(s => ({
       ...s,
+      pipelineId: p.pipeline_id,
       pipeline: p.pipeline_name,
       total_value: parseFloat(s.total_value),
     }))
@@ -119,8 +120,8 @@ export function PipelineChart({ dateRange = 30, owner, showDetails = false, show
           <UiTab value="pipelines">By pipeline</UiTab>
         </UiTabList>
         <UiTabPanel value="stages">
-          <ResponsiveContainer width="100%" height={280}>
-            <BarChart data={allStages} layout="vertical" margin={{ top: 10, right: 30, left: 80, bottom: 0 }}>
+          {allStages.length ? <ResponsiveContainer width="100%" height={280}>
+            <BarChart data={allStages} layout="vertical" margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
               <XAxis
                 type="number"
                 tick={{ fontSize: 11 }}
@@ -145,13 +146,17 @@ export function PipelineChart({ dateRange = 30, owner, showDetails = false, show
                 label={{ position: 'right', formatter: (v) => `₹${(Number(v)/100000).toFixed(1)}L`, fontSize: 11 }}
               />
             </BarChart>
-          </ResponsiveContainer>
+          </ResponsiveContainer> : (
+            <UiBox sx={{ display: 'grid', placeItems: 'center', minHeight: 220, color: 'text.secondary' }}>
+              No pipeline stage data available
+            </UiBox>
+          )}
 
-          <UiBox sx={{ mt: 3 }}>
+          {allStages.length > 0 && <UiBox sx={{ mt: 3 }}>
             <UiText variant="body2" weight="medium" sx={{ mb: 2 }}>Stage Breakdown</UiText>
             <UiBox sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
               {allStages.map((stage) => (
-                <UiBox key={stage.stage} sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, py: 1, bg: 'background.default', borderRadius: 1 }}>
+                <UiBox key={`${stage.pipelineId}-${stage.stage}`} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, px: 2, py: 1, bg: 'background.default', borderRadius: 1 }}>
                   <UiBox
                     sx={{
                       width: 10,
@@ -172,11 +177,11 @@ export function PipelineChart({ dateRange = 30, owner, showDetails = false, show
                 </UiBox>
               ))}
             </UiBox>
-          </UiBox>
+          </UiBox>}
         </UiTabPanel>
 
         <UiTabPanel value="revenue">
-          <ResponsiveContainer width="100%" height={280}>
+          {wonOverTime.length ? <ResponsiveContainer width="100%" height={280}>
             <BarChart data={wonOverTime} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
               <XAxis
                 dataKey="date"
@@ -195,7 +200,11 @@ export function PipelineChart({ dateRange = 30, owner, showDetails = false, show
               <Tooltip content={<CustomTooltip />} />
               <Bar dataKey="revenue" fill="#10B981" radius={[4, 4, 0, 0]} />
             </BarChart>
-          </ResponsiveContainer>
+          </ResponsiveContainer> : (
+            <UiBox sx={{ display: 'grid', placeItems: 'center', minHeight: 220, color: 'text.secondary' }}>
+              No deals won in this period.
+            </UiBox>
+          )}
 
           <UiBox sx={{ mt: 3 }}>
             <UiText variant="body2" weight="medium" sx={{ mb: 2 }}>Won Deals Summary</UiText>

@@ -24,10 +24,16 @@ test("filters the Healthcare dashboard and records a revenue review", async ({ a
   });
   api.reply("/healthcare/overview", {
     revenue: { billed: "1500.00", collected: "1200.00", receivables: "300.00", potential: "850.00" },
+    trend: [{ month: "2026-10-01", billed: "1200.00" }, { month: "2026-11-01", billed: "1500.00" }],
+    alerts: [exception],
   });
   api.reply("/healthcare/exceptions", { count: 1, next: null, previous: null, results: [exception] });
   api.reply("/healthcare/rules", { count: 0, next: null, previous: null, results: [] });
-  api.reply(endpoint, { ...exception, history: [] });
+  api.reply(endpoint, {
+    ...exception,
+    evidence: { tariff_reference: "DEMO-TARIFF-001" },
+    history: [{ status: "DETECTED", evidence_reference: "DEMO-IMPORT-001", created_at: "2026-11-10T00:00:00Z" }],
+  });
   api.reply(endpoint, { ...exception, status: "UNDER_REVIEW", version: 2 }, { method: "POST" });
 
   await page.goto("/login?next=/healthcare");
@@ -36,6 +42,14 @@ test("filters the Healthcare dashboard and records a revenue review", async ({ a
   await page.getByRole("button", { name: "Sign in to your workspace" }).click();
   await expect(page.getByRole("heading", { name: "Healthcare overview" })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText("Potential revenue leakage")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Unbilled service/ })).toHaveAttribute("href", /exception=/);
+  await expect(page.getByRole("heading", { name: "Monthly financial activity" })).toBeVisible();
+  await page.getByText("View monthly amounts").click();
+  await expect(page.getByRole("rowheader", { name: /Nov/ })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoPageOverflow(page);
+  await page.setViewportSize({ width: 1440, height: 960 });
   const branchRequest = page.waitForRequest((request) => {
     const url = new URL(request.url());
     return url.pathname.endsWith("/healthcare/overview") && url.searchParams.get("branch") === branch;
@@ -43,7 +57,12 @@ test("filters the Healthcare dashboard and records a revenue review", async ({ a
   await page.locator("main").getByLabel("Branch", { exact: true }).selectOption(branch);
   await branchRequest;
   await page.locator("main").getByRole("link", { name: "Revenue and exceptions" }).click();
+  await expect(page.getByRole("heading", { name: "Exception queue" })).toBeVisible();
   await page.getByRole("button", { name: "Open", exact: true }).click();
+  const review = page.getByRole("region", { name: "Exception review" });
+  await expect(review.getByText("DEMO-TARIFF-001")).toBeVisible();
+  await expect(review.getByText("DEMO-IMPORT-001")).toBeVisible();
+  await expect(review.getByText("Difference", { exact: true })).toBeVisible();
   await page.getByLabel("Evidence reference").fill("DEMO-REVIEW-001");
   const posted = page.waitForRequest((request) => request.url().includes(endpoint) && request.method() === "POST");
   await page.getByRole("button", { name: "Record decision" }).click();

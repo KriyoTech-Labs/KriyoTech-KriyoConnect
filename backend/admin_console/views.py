@@ -8,7 +8,7 @@ from uuid import UUID
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Count, Sum, Q, Avg, Max, Min, F, Case, When, IntegerField, Value, OuterRef, Subquery, Exists
+from django.db.models import Count, Sum, Q, Avg, Max, Min, F, Case, When, IntegerField, Value, OuterRef, Subquery, Exists, Prefetch
 from django.db.models.functions import Coalesce
 from django.core.paginator import Paginator
 from django.http import HttpResponse
@@ -53,6 +53,7 @@ from .models import (
 from .permissions import IsAdminStaff
 from .product_access import companies_product_access, plan_product_settings, resolve_product_access
 from .serializers import AuditSerializer, BillingInvoiceSerializer, FeaturePricingSerializer, FeatureSerializer, PaymentSerializer, PlanSerializer, RefundSerializer, SubscriptionSerializer, TenantSerializer, UsageSerializer
+from .serializers import TrialExtensionSerializer
 from .services import entitlements_for
 from .solution_catalog import RETIRED_FEATURE_KEYS
 from .models import SavedCompanyView, CompanyNote
@@ -301,7 +302,13 @@ class CompanyDashboard(APIView):
 
         # Base queryset with annotations
         queryset = Tenant.objects.filter(is_deleted=False).prefetch_related(
-            "memberships__user", "admin_subscriptions__plan", "admin_payments", "fleet_vehicles"
+            "memberships__user",
+            Prefetch(
+                "admin_subscriptions",
+                queryset=Subscription.objects.select_related("plan").order_by("-created_at", "-pk"),
+            ),
+            "admin_payments",
+            "fleet_vehicles",
         )
 
         # Search
@@ -427,11 +434,11 @@ class CompanyDashboard(APIView):
             plan = sub.plan if sub else None
 
             # Get owner membership for this tenant
-        owner_membership = Membership.objects.filter(tenant=tenant, role=Membership.Role.OWNER, is_active=True).select_related("user").first()
-        owner_email = owner_membership.user.email if owner_membership else ""
-        owner_name = owner_membership.user.get_full_name() if owner_membership else ""
-        
-        results.append({
+            owner_membership = Membership.objects.filter(tenant=tenant, role=Membership.Role.OWNER, is_active=True).select_related("user").first()
+            owner_email = owner_membership.user.email if owner_membership else ""
+            owner_name = owner_membership.user.get_full_name() if owner_membership else ""
+
+            results.append({
                 "id": str(tenant.id),
                 "name": tenant.name,
                 "workspace_key": tenant.workspace_key,
@@ -549,7 +556,7 @@ class CompanyImpersonate(APIView):
 
 
 class CompanyLifecycleChange(APIView):
-    """Change company subscription lifecycle status (suspend, extend trial, etc.)"""
+    """Change company subscription lifecycle status."""
     permission_classes = [IsAdminStaff]
     allowed_roles = [AdminStaff.Role.SUPER_ADMIN, AdminStaff.Role.ADMIN]
 
@@ -600,6 +607,43 @@ class CompanyLifecycleChange(APIView):
                 "plan": sub.plan.name if sub.plan else None,
             }
         })
+
+
+class CompanyTrialExtension(APIView):
+    permission_classes = [IsAdminStaff]
+    allowed_roles = [AdminStaff.Role.SUPER_ADMIN, AdminStaff.Role.ADMIN]
+
+    @transaction.atomic
+    def post(self, request, tenant_id):
+        payload = TrialExtensionSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        data = payload.validated_data
+        tenant = Tenant.objects.select_for_update().filter(pk=tenant_id, is_deleted=False).first()
+        if not tenant:
+            return Response({"error": "Company not found."}, status=404)
+
+        subscription = tenant.admin_subscriptions.select_for_update().order_by("-created_at", "-pk").first()
+        if not subscription or subscription.status != Subscription.Status.TRIAL:
+            return Response({"error": "Only trial subscriptions can be extended."}, status=409)
+        previous_end = subscription.trial_ends_at
+        if subscription.pk != data["subscription_id"] or previous_end != data["trial_ends_at"]:
+            return Response({"error": "The trial has changed. Refresh the company list and try again."}, status=409)
+
+        now = timezone.now()
+        new_end = max(now, previous_end or now) + timedelta(days=14)
+        subscription.trial_ends_at = new_end
+        subscription.current_period_end = new_end
+        subscription.save(update_fields=["trial_ends_at", "current_period_end", "updated_at"])
+        audit(
+            request, "COMPANY_TRIAL_EXTENDED", tenant, subscription,
+            reason="Trial extended from the admin console",
+            metadata={
+                "previous_trial_ends_at": previous_end.isoformat() if previous_end else None,
+                "trial_ends_at": new_end.isoformat(),
+                "days": 14,
+            },
+        )
+        return Response({"trial_ends_at": new_end})
 
 
 class CompanyBulkLifecycleChange(APIView):

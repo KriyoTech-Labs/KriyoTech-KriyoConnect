@@ -9,6 +9,18 @@ from .reporting import run_schedule
 logger = logging.getLogger(__name__)
 
 
+@shared_task(name="healthcare.tasks.evaluate_automations")
+def evaluate_automations():
+    from .automation import run_rule
+    from .models import HealthcareAutomation
+
+    for pk in HealthcareAutomation.objects.using("default").filter(enabled=True).values_list("pk", flat=True).iterator():
+        try:
+            run_rule(pk)
+        except Exception:
+            logger.exception("Healthcare automation %s failed", pk)
+
+
 @shared_task(name="healthcare.tasks.generate_due_reports")
 def generate_due_reports():
     now = timezone.now()

@@ -9,6 +9,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from kombu.exceptions import KombuError
+from redis.exceptions import RedisError
 
 from .models import InvitationDelivery
 
@@ -33,8 +34,10 @@ def queue_delivery(delivery_id):
 
     def publish():
         try:
-            deliver_invitation.delay(str(delivery_id))
-        except KombuError:
+            # Delivery status lives in the database; subscribing to Celery's
+            # result store can block the request when Redis is unavailable.
+            deliver_invitation.apply_async(args=[str(delivery_id)], ignore_result=True, retry=False)
+        except (KombuError, RedisError, OSError):
             logger.warning('Invitation delivery %s remains queued because the task broker is unavailable.', delivery_id)
 
     transaction.on_commit(publish)

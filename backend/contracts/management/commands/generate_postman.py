@@ -111,7 +111,7 @@ class Command(BaseCommand):
                         }
                     ],
                     "url": {
-                        "raw": f"{{{{base_url}}}}}{full_url}",
+                        "raw": "{{base_url}}" + full_url,
                         "host": [
                             {
                                 "raw": "{{base_url}}",

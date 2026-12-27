@@ -95,9 +95,9 @@ def extract_clauses_with_llm(
                     except (json.JSONDecodeError, KeyError, IndexError) as e:
                         logger.warning(f"Failed to parse LLM clause JSON: {e}")
                         # Fall through to keyword-based
-            except Exception as e:
-                logger.error(f"LLM clause extraction error: {e}")
-                # Fall through to keyword-based
+        except Exception as e:
+            logger.error(f"LLM clause extraction error: {e}")
+            # Fall through to keyword-based
     
     # Fallback to keyword-based extraction (existing pipeline)
     from contracts.ai.clause_extraction import ClauseExtractor

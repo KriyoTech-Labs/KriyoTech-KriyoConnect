@@ -1,0 +1,57 @@
+.layout { display: grid; gap: 16px; min-width: 0; }
+.layout .metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1180px) {
+  .layout .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .layout .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.panelBody { display: grid; gap: 14px; min-width: 0; padding: 0 17px 16px; }
+.panelBody :global(table) { white-space: normal; }
+.panelBody :global(th) { background: color-mix(in srgb, var(--brand-surface, #fff) 78%, #dcece5); font-size: .75rem; }
+.panelBody :global(td) { vertical-align: middle; overflow-wrap: anywhere; }
+
+.pill {
+  background: #e1f3eb;
+  border-radius: 7px;
+  color: #125b49;
+  display: inline-block;
+  font-size: .75rem;
+  font-weight: 650;
+  padding: 4px 7px;
+}
+.pill[data-tone="amber"] { background: #fff1d9; color: #764609; }
+.pill[data-tone="red"] { background: #fbe8e5; color: #8d302a; }
+.pill[data-tone="neutral"] { background: #eaf0ee; color: #405a52; }
+
+.formPanel {
+  background: color-mix(in srgb, var(--brand-surface, #fff) 82%, #e0eee8);
+  border: 1px solid var(--brand-border, #dce5e0);
+  border-radius: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+}
+.formPanel summary { cursor: pointer; font-size: .88rem; font-weight: 700; }
+.formPanel summary:focus-visible { outline: 2px solid #147762; outline-offset: 3px; }
+.formPanel[open] > summary { margin-bottom: 12px; }
+.formFields { align-items: end; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr)); }
+.formFields > * { min-width: 0; }
+.formFields > button { justify-self: start; }
+.message { font-size: .85rem; margin: 0; }
+.actionList { display: grid; gap: 8px; }
+.actionList:empty { display: none; }
+.orderAction {
+  border: 1px solid var(--brand-border, #dce5e0);
+  border-radius: 10px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+}
+.orderHeading { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 14px; justify-content: space-between; }
+.orderHeading strong { font-size: .84rem; overflow-wrap: anywhere; }
+.orderHeading small { display: block; margin-top: 2px; opacity: .8; }
+.orderButtons { display: flex; flex-wrap: wrap; gap: 6px; }
+.identity { display: grid; gap: 3px; min-width: 125px; }
+.identity small { opacity: .76; }
+

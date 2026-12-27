@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef, Q, Sum
 from django.db.models.functions import Coalesce
@@ -165,8 +167,15 @@ class ClaimInput(serializers.Serializer):
     preauthorization_reference = reference(default="", allow_blank=True)
     preauthorized_amount = amount(default=None, allow_null=True)
     evidence = ClaimEvidence(default=dict)
+    tariff_service_code = serializers.SlugField(max_length=100, required=False, allow_blank=True, default="")
+    tariff_unit = serializers.CharField(max_length=30, required=False, allow_blank=True, default="")
+    tariff_quantity = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.001"),
+                                              required=False, allow_null=True, default=None)
 
     def validate(self, data):
+        tariff = [bool(data["tariff_service_code"]), bool(data["tariff_unit"]), data["tariff_quantity"] is not None]
+        if any(tariff) and not all(tariff):
+            raise ValidationError("Provide tariff service code, unit and quantity together.")
         if not (ZERO < data["claimed_amount"] and data["contractual_deduction"] < data["billed_amount"]):
             raise ValidationError("Use positive billed and claimed amounts with a deduction below billed value.")
         if bool(data["preauthorization_reference"]) != (data["preauthorized_amount"] is not None):
@@ -260,7 +269,11 @@ class ClaimDetail(ClaimAPI):
     def get(self, request, pk):
         claim = get_object_or_404(with_receipts(claims_for(request)).select_related(
             "policy__insurer", "policy__tpa", "policy__branch"), pk=pk)
+        from contracts.tariffs import resolve_tariff
         return Response({**claim_row(claim), "billed_amount": money(claim.billed_amount),
+                         "tariff_service_code": claim.tariff_service_code, "tariff_unit": claim.tariff_unit,
+                         "tariff_quantity": str(claim.tariff_quantity) if claim.tariff_quantity is not None else None,
+                         "tariff": resolve_tariff(claim),
                          "contractual_deduction": money(claim.contractual_deduction),
                          "preauthorization_reference": claim.preauthorization_reference,
                          "preauthorized_amount": money(claim.preauthorized_amount) if claim.preauthorized_amount is not None else None,
