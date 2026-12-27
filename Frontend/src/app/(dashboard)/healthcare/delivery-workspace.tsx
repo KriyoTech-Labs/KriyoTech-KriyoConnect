@@ -167,7 +167,7 @@ export function HealthcareDeliveryWorkspace({ mode }: { mode: Mode }) {
             </section>)}
           </>}
           {writable && resource === "connections" && <>
-            <p>REST/FHIR pulls are read-only and use the ERP's approved-origin transport. HL7, DICOMweb, SFTP and source-specific connectors require approved source exports and interface validation.</p>
+            <p>REST/FHIR pulls are read-only and use the ERP&apos;s approved-origin transport. HL7, DICOMweb, SFTP and source-specific connectors require approved source exports and interface validation.</p>
             {["ENABLE", "DISABLE", "PULL"].filter((action) => action === "DISABLE" ? selected.enabled : action === "ENABLE" ? !selected.enabled && selected.remote_pull_available : selected.remote_pull_available).map((action) =>
               <UiButton key={action} disabled={busy} onClick={() => void change(`integrations/${selected.id}`, { action, version: selected.version, idempotency_key: crypto.randomUUID() })}>{nice(action)}</UiButton>)}
             <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); const data = new FormData(event.currentTarget);
@@ -180,7 +180,7 @@ export function HealthcareDeliveryWorkspace({ mode }: { mode: Mode }) {
       </WorkspacePanelBody></WorkspacePanel>
       {writable && branch && formFields.length > 0 && (mode !== "administration" || resource === "grants" || schema.data?.can_create) &&
         <WorkspacePanel><WorkspacePanelBody className="space-y-3"><h2>Add {nice(resource)}</h2>
-          <p>Times use your browser's local timezone. References link existing ERP or authorized administrative records.</p>
+          <p>Times use your browser&apos;s local timezone. References link existing ERP or authorized administrative records.</p>
           <form className="grid gap-3 sm:grid-cols-2" onSubmit={(event: FormEvent<HTMLFormElement>) => {
             event.preventDefault(); const data = values(event.currentTarget, formFields);
             if (mode === "administration" && resource !== "grants") data.department = new FormData(event.currentTarget).get("department");
