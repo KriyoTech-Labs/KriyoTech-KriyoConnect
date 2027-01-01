@@ -53,7 +53,7 @@ def stock_snapshot(request, days, *, limit=50):
         on_hand = totals[item.pk]
         if on_hand < item.reorder_level:
             low_count += 1
-            if len(low) < limit:
+            if limit is None or len(low) < limit:
                 low.append({"id": str(item.pk), "code": item.code, "name": item.name, "available": str(on_hand),
                             "reorder_level": str(item.reorder_level), "suggested": str(max(item.reorder_quantity, item.reorder_level - on_hand))})
     expiry = lots.filter(expiry__lte=today + timedelta(days=days))

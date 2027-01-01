@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 
 from django.db import models, transaction
 from django.utils import timezone
@@ -88,7 +89,7 @@ class Invoice(models.Model):
         difference = calculated - self.invoice_total
         abs_diff = abs(difference)
 
-        if abs_diff > 0.02:
+        if abs_diff > Decimal('0.02'):
             from django.core.exceptions import ValidationError
             raise ValidationError(
                 f'Invoice totals do not reconcile. '

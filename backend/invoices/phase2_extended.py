@@ -1186,9 +1186,9 @@ class Notifications(APIView):
     permission_classes = [HasTenantMembership]
 
     def inbox(self, request):
-        rows = Notification.objects.filter(tenant=request.tenant, recipient=request.user)
+        rows = Notification.objects.filter(tenant=request.tenant, recipient=request.user).exclude(status='SUPPRESSED')
         if request.membership.role in {Membership.Role.HR, Membership.Role.EMPLOYEE}:
-            rows = rows.filter(payload__category='hr')
+            rows = rows.filter(payload__category__in=['hr', 'announcement', 'support'])
         assigned = get_user_assigned_branches(request)
         if assigned is not None:
             rows = rows.filter(payload__branch_id__in=[str(branch_id) for branch_id in assigned])
@@ -1233,7 +1233,7 @@ class Notifications(APIView):
 
 class NotificationPreferences(APIView):
     permission_classes = [HasTenantMembership]
-    allowed = {'approvals', 'exceptions', 'payments', 'email', 'fleet', 'hr', 'daily_digest'}
+    allowed = {'approvals', 'exceptions', 'payments', 'email', 'fleet', 'hr', 'daily_digest', 'announcements', 'subscription_lifecycle'}
 
     def get(self, request):
         obj, _ = NotificationPreference.objects.get_or_create(tenant=request.tenant, user=request.user)

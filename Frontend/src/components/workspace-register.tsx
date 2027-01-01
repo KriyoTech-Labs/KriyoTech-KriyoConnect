@@ -34,12 +34,14 @@ export function WorkspaceRegister({
   registers,
   children,
   embedded = false,
+  scopeQuery = "",
 }: {
   title: string;
   description: string;
   registers: readonly [Register, ...Register[]];
   children?: ReactNode;
   embedded?: boolean;
+  scopeQuery?: string;
 }) {
   const { t, locale } = useLanguage();
   const [endpoint, setEndpoint] = useState(registers[0].endpoint);
@@ -139,6 +141,8 @@ export function WorkspaceRegister({
       filter,
       ordering,
     });
+    for (const [key, value] of new URLSearchParams(scopeQuery))
+      query.set(key, value);
     if (record) query.set("record", record);
     if (dates.from) query.set("from_date", dates.from);
     if (dates.to) query.set("to_date", dates.to);
@@ -160,6 +164,7 @@ export function WorkspaceRegister({
     return () => controller.abort();
   }, [
     register.endpoint,
+    scopeQuery,
     search,
     filter,
     ordering,

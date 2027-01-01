@@ -176,9 +176,16 @@ class AdminConsoleTests(APITestCase):
             f'/api/v1/admin/companies/{tenant.pk}/members/{new_member.pk}',
             {'active': False, 'reason': 'Access removed by company owner'}, format='json',
         )
-        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.status_code, 409, response.data)
         new_member.refresh_from_db()
-        self.assertFalse(new_member.is_active)
+        self.assertTrue(new_member.is_active)
+        response = self.client.patch(
+            f'/api/v1/admin/companies/{tenant.pk}/members/{old_owner.pk}',
+            {'active': False, 'reason': 'Remove former owner access'}, format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        old_owner.refresh_from_db()
+        self.assertFalse(old_owner.is_active)
         self.assertTrue(AdminAuditLog.objects.filter(action='COMPANY_MEMBER_ACCESS_UPDATED', tenant=tenant).exists())
 
     def test_internal_admin_login_rejects_tenant_user_and_accepts_provisioned_staff(self):
@@ -1228,12 +1235,20 @@ class AdminConsoleTests(APITestCase):
         self.assertFalse(login_again.data.get('mfa_setup_required', False))
         mfa_token = login_again.data.get('mfa_pending_token')
 
-        # 5. Verify 2FA token completion
-        verify_resp = self.client.post(
-            '/api/v1/admin/auth/mfa/verify',
-            {'mfa_pending_token': mfa_token, 'code': get_totp_token(secret)},
-            format='json',
-        )
+        # The setup code cannot be replayed as a login factor.
+        from unittest.mock import patch
+        import time
+        replay = self.client.post('/api/v1/admin/auth/mfa/verify',
+            {'mfa_pending_token': mfa_token, 'code': valid_code}, format='json')
+        self.assertEqual(replay.status_code, 401)
+        # Advance the authenticator step rather than weakening replay protection.
+        next_time = time.time() + 30
+        with patch('admin_console.totp.time.time', return_value=next_time):
+            verify_resp = self.client.post(
+                '/api/v1/admin/auth/mfa/verify',
+                {'mfa_pending_token': mfa_token, 'code': get_totp_token(secret)},
+                format='json',
+            )
         self.assertEqual(verify_resp.status_code, 200, verify_resp.data)
         self.assertIn('access', verify_resp.data)
         self.assertTrue(verify_resp.data.get('mfa_verified'))

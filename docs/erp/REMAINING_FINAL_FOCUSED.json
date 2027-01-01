@@ -1,0 +1,576 @@
+{
+  "collected": 113,
+  "exit_code": 1,
+  "database": "isolated PostgreSQL",
+  "test_database": "test_erp_reporting_3841457292f1",
+  "migrations": false,
+  "results": [
+    {
+      "nodeid": "admin_console/test_product_access.py::test_product_defaults_company_overrides_and_inheritance",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_product_access.py::test_shared_report_and_collection_actions_are_gated_independently",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_product_access.py::test_profitability_endpoints_follow_kriyoroute_plan_and_company_settings",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "test_product_access.py:129",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "admin_console/test_product_access.py::test_product_settings_require_super_admin_and_strict_values",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_product_access.py::test_admin_lists_show_plan_defaults_and_effective_company_access",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_product_access.py::test_company_detail_subscription_and_product_sources_use_the_latest_plan",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_product_access.py::test_company_product_filter_resolves_overrides_before_pagination",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_product_access.py::test_company_list_and_csv_use_the_same_filters_and_export_all_matching_pages",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_solution_plans.py::test_solution_package_prices_and_access_are_explicit_and_replay_safe",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_solution_plans.py::test_chatbot_rollout_updates_named_plans_and_preserves_company_overrides",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "partners/test_kriyopay_only.py::test_reseller_endpoints_are_retired_and_hints_do_not_select_schema",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_patient_accounting_deposit_application_refund_and_independent_posting",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_invoice_credit_and_financial_scope",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_medication_witness_replay_and_dispensed_quantity_cap",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_specialist_episode_requires_independent_approval_and_records_history[MATERNITY]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_specialist_episode_requires_independent_approval_and_records_history[NEONATAL]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_specialist_episode_requires_independent_approval_and_records_history[DIALYSIS]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_specialist_episode_requires_independent_approval_and_records_history[ONCOLOGY]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_specialist_episode_requires_independent_approval_and_records_history[EMERGENCY]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_blood_screening_crossmatch_and_issue_traceability",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_shared_erp_posting_cannot_bypass_blood_screening_or_repeat_unit_issue",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_observation_encryption_consent_and_schema_integrity",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_private_clinical_upload_and_revoked_consent",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_cssd_independent_release_and_used_tray_reprocessing",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_ambulance_mortuary_diet_and_waste_workflows",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_reviewed_identity_consolidation_preserves_historical_records",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_identity_consolidation_moves_portal_and_applies_latest_consent_to_alias_history",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_signed_chart_addenda_and_staff_entered_emergency_queue",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_radiology_schedule_independent_verification_and_portal_release",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_bed_turnover_blocks_readmission_until_independent_release",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_all_registered_hospital_schemas_reports_and_default_off_controls",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_reference_directory_search_reaches_records_beyond_initial_hints",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_hospital_reminders_are_generic_idempotent_and_follow_current_access",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_tariffs_documents.py::test_insurer_tariffs_validate_snapshot_and_amendments",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_tariffs_documents.py::test_tariff_overlap_immutability_missing_mapping_and_scope",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_tariffs_documents.py::test_private_documents_versions_download_and_current_access",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_tariffs_documents.py::test_private_uploads_fail_closed_and_cleanup",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_tax_review_scoped_and_audited",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_workspace_login_discovers_companies_and_self_signup_is_disabled",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_branch_creation_assignment_and_tenant_isolation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_bank_csv_import_is_atomic_idempotent_and_manually_reconciled",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_invalid_bank_csv_does_not_create_partial_statement",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_test_bank_feed_is_labeled_idempotent_and_finance_only",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_reconciliation_role_matrix_and_branch_scope",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_daily_digest_is_deduplicated_and_role_scoped",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_bank_reconciliation_matches_customer_collections_and_driver_payments",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_fleet_role_cannot_disburse_salary_or_approve_salary",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_purchase_order_approval_and_quality_tracked_receipt",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_purchase_order_draft_edits_are_versioned_and_tenant_scoped",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_purchase_order_csv_import_creates_revision_history",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_purchase_order_import_preview_rolls_back_and_reimport_is_idempotent",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_import_preview_returns_row_data_and_error_for_correction_file",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_grn_csv_import_cannot_exceed_cumulative_po_line_balance",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_grn_import_preview_does_not_save_and_retry_updates_same_receipt",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_vendor_portal_invite_upload_and_supplier_question_are_vendor_scoped",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_vendor_portal_rejects_expired_or_revoked_tokens",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_workspace_directory_only_lists_active_user_memberships",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_ai_review_requires_workspace_enablement_and_human_review",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_ai_review_workspace_enablement_is_owner_only",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_ai_review_provider_is_owner_configurable_and_requires_selected_key",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_api_key_is_hashed_tenant_scoped_and_revocable",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_existing_api_keys_and_vendor_links_follow_workspace_lifecycle_and_branch_scope",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_webhook_secret_is_encrypted_and_invoice_event_is_queued",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_webhook_test_event_only_queues_for_subscribed_endpoint",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_webhook_delivery_signs_payload_and_records_receiver_status",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_deliver_webhooks_command_dry_run_counts_without_sending",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_failed_webhook_delivery_history_and_bounded_manual_retry",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_invalid_webhook_encryption_key_returns_configuration_error",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_bank_xlsx_import_maps_headers_and_preserves_excel_dates",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_tax_review_flags_line_arithmetic_and_month_end_review_is_audited",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_month_end_review_requires_finance_role",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_gmail_oauth_uses_read_only_scope_and_encrypted_refresh_token",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_gmail_sync_imports_supported_attachment_once_without_mailbox_mutations",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_gmail_sync_skips_a_message_with_a_live_processing_lease",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_gmail_sync_requires_finance_role",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_tally_export_applies_workspace_ledgers_and_balances_tds",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_google_signin_state_is_single_use_and_workspace_scoped",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_vendor_portal_rejects_invalid_components_before_storing_documents[override0]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_vendor_portal_rejects_invalid_components_before_storing_documents[override1]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_vendor_portal_rejects_invalid_components_before_storing_documents[override2]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_vendor_portal_rejects_invalid_components_before_storing_documents[override3]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_vendor_portal_rejects_invalid_components_before_storing_documents[override4]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_clean_valid_totals",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_clean_invalid_totals_raise",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_clean_boundary_tolerance",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_clean_over_tolerance_raise",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_status_api_single",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_status_api_summary",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_dashboard_api_includes_domain_status",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_financial_unlock_api",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_erp_note_validation_min_10_chars",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_domain_reconciliation_management_command_structure",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_reconciliation_management_command_structure",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_unlock_single_invoice_management_command_structure",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_unified_reconciliation_model_creation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_coordinator_full_pipeline",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_coordinator_internal_reconciliation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_coordinator_bank_reconciliation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_coordinator_gst_reconciliation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_coordinator_tds_reconciliation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_save_triggers_clean",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_save_valid_passes",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_clean_method_error_message_format",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_multiple_invoices_domain_status",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_create_unified_record_integration",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_clean_with_gst_and_tds",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_clean_with_negative_difference",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_rate_calculation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_bank_summary_requires_scoped_reviewed_evidence_and_uncancelled_payment",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_concurrent_webhook_workers_claim_delivery_once",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "partners/test_kriyopay_only.py::test_retired_reseller_tokens_cannot_enter_kriyopay",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "partners/test_kriyopay_only.py::test_old_reseller_jobs_are_refused",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "phase3/tests.py::test_nvidia_ai_review_uses_structured_output_and_api_key_header",
+      "phase": "call",
+      "outcome": "passed"
+    }
+  ]
+}

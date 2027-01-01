@@ -45,7 +45,8 @@ class WorkspaceAnalyticsTests(TestCase):
             feature, _ = Feature.objects.get_or_create(key=key, defaults={"name": key})
             TenantFeatureOverride.objects.create(tenant=cls.tenant, feature=feature, enabled=True)
         cls.pending = Invoice.objects.create(tenant=cls.tenant, branch=cls.branch, invoice_number="N-123",
-                                             status=Invoice.Status.APPROVAL_PENDING, invoice_total=Decimal("150.35"))
+                                             status=Invoice.Status.APPROVAL_PENDING,
+                                             taxable_total=Decimal("150.35"), invoice_total=Decimal("150.35"))
         Invoice.objects.create(tenant=cls.tenant, branch=cls.other_branch, invoice_number="S-456", status=Invoice.Status.APPROVAL_PENDING)
         Invoice.objects.create(tenant=cls.foreign, branch=cls.foreign_branch, invoice_number="F-789", status=Invoice.Status.APPROVAL_PENDING)
         cls.ledger(cls.today, cls.branch, "REV", "REVENUE", "1234.56", credit=True)
@@ -58,10 +59,13 @@ class WorkspaceAnalyticsTests(TestCase):
     def ledger(cls, day, branch, code, account_type, amount, credit=False, status="POSTED"):
         account = Account.objects.create(tenant=cls.tenant, branch=branch, code=code, name=code, account_type=account_type,
                                          normal_balance="CREDIT" if credit else "DEBIT")
-        entry = JournalEntry.objects.create(tenant=cls.tenant, branch=branch, entry_number=code, date=day, description=code,
+        # Analytics tests inspect legacy rows; posting invariants have their own suite.
+        entry = JournalEntry(tenant=cls.tenant, branch=branch, entry_number=code, date=day, description=code,
                                             period=day.strftime("%Y-%m"), fiscal_year=day.year, status=status)
-        JournalEntryLine.objects.create(tenant=cls.tenant, journal_entry=entry, account=account, line_number=1,
-                                        credit=Decimal(amount) if credit else 0, debit=0 if credit else Decimal(amount))
+        JournalEntry._base_manager.bulk_create([entry])
+        JournalEntryLine._base_manager.bulk_create([
+            JournalEntryLine(tenant=cls.tenant, journal_entry=entry, account=account, line_number=1,
+                            credit=Decimal(amount) if credit else 0, debit=0 if credit else Decimal(amount))])
 
     def setUp(self):
         self.client = APIClient()

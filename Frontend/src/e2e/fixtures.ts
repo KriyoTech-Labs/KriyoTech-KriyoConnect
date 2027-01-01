@@ -216,7 +216,13 @@ export const test = base.extend<{ api: FixtureApi }>({
         "/admin/payments": { results: [] },
         "/admin/refunds": [],
         "/admin/razorpay/events": [],
-        "/admin/audit-logs": [],
+        "/admin/audit-logs": {
+          results: [],
+          page: 1,
+          pages: 1,
+          total: 0,
+          page_size: 25,
+        },
         "/admin/whitelabel/companies": {
           results: [{ id: "company-1", name: workspace.tenant }],
         },

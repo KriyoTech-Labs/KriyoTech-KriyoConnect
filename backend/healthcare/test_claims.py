@@ -167,11 +167,11 @@ def test_claim_access_and_mismatched_or_unposted_receipt(workspace):
     endpoint = f"claims/{claim}/settlements/{draft['id']}"
     post(approver, endpoint, {"version": 4}, expected=403)
     period = FiscalPeriod.objects.create(tenant=tenant, branch=branch, name="Closed QA",
-                                         period_start=day, period_end=day, fiscal_year=day.year, status="CLOSED")
+                                         period_start=day, period_end=day, fiscal_year=day.year)
+    period.close(user)
     post(department_user, endpoint, {"version": 4}, expected=400)
     assert JournalEntry.objects.get(pk=draft["journal"]).status == "DRAFT"
-    period.status = "OPEN"
-    period.save(update_fields=["status"])
+    period.reopen(user)
     assert post(department_user, endpoint, {"version": 4}, expected=200)["status"] == "RECONCILED"
     assert owner.get(URL + f"claims/{claim}").data["status"] == "SETTLED"
     assert owner.get(URL + "aging").data["buckets"][0]["outstanding"] == "0.00"

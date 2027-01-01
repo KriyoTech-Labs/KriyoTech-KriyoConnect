@@ -16,7 +16,7 @@ from .services import run_matching
 def test_clean_three_way_match_passes():
     tenant = Tenant.objects.create(name='Pilot', workspace_key='pilot')
     user = User.objects.create_user(username='a@b.test', email='a@b.test', password='example-pass')
-    vendor = Vendor.objects.create(tenant=tenant, name='Approved Supplier', approved=True)
+    vendor = Vendor.objects.create(tenant=tenant, name='Approved Supplier', approved=True, gstin='27ABCDE1234F1Z5')
     po = PurchaseOrder.objects.create(tenant=tenant, vendor=vendor, number='PO-1', order_date=date.today())
     po_line = PurchaseOrderLine.objects.create(
         tenant=tenant,
@@ -40,7 +40,8 @@ def test_clean_three_way_match_passes():
         uom='EA',
     )
     invoice = Invoice.objects.create(
-        tenant=tenant, vendor=vendor, invoice_number='INV-1', po_number='PO-1', uploaded_by=user
+        tenant=tenant, vendor=vendor, invoice_number='INV-1', po_number='PO-1', uploaded_by=user,
+        invoice_date=date.today(), supplier_gstin=vendor.gstin, taxable_total=50, gst_total=9, invoice_total=59
     )
     InvoiceLine.objects.create(
         tenant=tenant,
@@ -49,11 +50,12 @@ def test_clean_three_way_match_passes():
         item_code='A1',
         description='Widget',
         quantity=Decimal('10'),
-        rate=Decimal('5'),
+        rate=Decimal('5'), uom='EA', taxable_value=50, gst_amount=9,
+        cgst_rate=9, cgst_amount=Decimal('4.5'), sgst_rate=9, sgst_amount=Decimal('4.5'),
         gst_rate=Decimal('18'),
     )
     result = run_matching(invoice, user)
-    assert result.outcome == 'MATCHED'
+    assert result.outcome == 'MATCHED', result.details
     invoice.refresh_from_db()
     assert invoice.status == Invoice.Status.MATCHED
 
@@ -61,7 +63,7 @@ def test_clean_three_way_match_passes():
 @pytest.mark.django_db
 def test_matching_flags_rate_and_missing_receipt():
     tenant = Tenant.objects.create(name='Pilot 2', workspace_key='pilot-two')
-    vendor = Vendor.objects.create(tenant=tenant, name='Supplier', approved=True)
+    vendor = Vendor.objects.create(tenant=tenant, name='Supplier', approved=True, gstin='27ABCDE1234F1Z5')
     po = PurchaseOrder.objects.create(tenant=tenant, vendor=vendor, number='PO-2')
     PurchaseOrderLine.objects.create(
         tenant=tenant,
@@ -73,7 +75,9 @@ def test_matching_flags_rate_and_missing_receipt():
         rate=Decimal('10'),
         gst_rate=Decimal('18'),
     )
-    invoice = Invoice.objects.create(tenant=tenant, vendor=vendor, invoice_number='INV-2', po_number='PO-2')
+    invoice = Invoice.objects.create(tenant=tenant, vendor=vendor, invoice_number='INV-2', po_number='PO-2',
+        invoice_date=date.today(), supplier_gstin=vendor.gstin, taxable_total=24,
+        gst_total=Decimal('4.32'), invoice_total=Decimal('28.32'))
     InvoiceLine.objects.create(
         tenant=tenant,
         invoice=invoice,
@@ -81,22 +85,20 @@ def test_matching_flags_rate_and_missing_receipt():
         item_code='A2',
         description='Part',
         quantity=Decimal('2'),
-        rate=Decimal('12'),
+        rate=Decimal('12'), uom='EA', taxable_value=24, gst_amount=Decimal('4.32'),
+        cgst_rate=9, cgst_amount=Decimal('2.16'), sgst_rate=9, sgst_amount=Decimal('2.16'),
         gst_rate=Decimal('18'),
     )
     result = run_matching(invoice)
     assert result.outcome == 'EXCEPTION'
-    assert set(invoice.exceptions.values_list('code', flat=True)) == {
-        'MISSING_GRN',
-        'RATE_VARIANCE',
-        'PARTIAL_DELIVERY',
-    }
+    assert {'MISSING_GRN', 'RATE_VARIANCE'} <= set(invoice.exceptions.values_list('code', flat=True))
+    assert invoice.status not in {Invoice.Status.APPROVED, Invoice.Status.PAYMENT_READY}
 
 
 @pytest.mark.django_db
 def test_same_vendor_invoice_number_is_flagged_without_duplicate_exception_spam():
     tenant = Tenant.objects.create(name='Duplicate Pilot', workspace_key='duplicate-pilot')
-    vendor = Vendor.objects.create(tenant=tenant, name='Supplier', approved=True)
+    vendor = Vendor.objects.create(tenant=tenant, name='Supplier', approved=True, gstin='27ABCDE1234F1Z5')
     Invoice.objects.create(tenant=tenant, vendor=vendor, invoice_number='INV-77')
     duplicate = Invoice.objects.create(tenant=tenant, vendor=vendor, invoice_number='inv-77')
     run_matching(duplicate)

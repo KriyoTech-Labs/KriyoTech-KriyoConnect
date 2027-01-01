@@ -14,7 +14,9 @@ from .standalone_products import (
     StandaloneProductPayments,
     StandaloneProductPricingAdmin,
     StandaloneProductTrialGrant,
+    StandaloneProductPaidAssignment,
 )
+from .offline_product_payments import StandaloneOfflinePaymentRecord, AdminProductReceiptDownload
 from .staff_views import AdminStaffList, RevokeAdminSessions, AdminStaffUpdate
 from .company_operations import CompanyMemberAccess, CompanyOwnershipTransfer, CompanyMemberRecovery
 from .attention import AdminAttention
@@ -59,6 +61,9 @@ urlpatterns = [
     path('companies/<uuid:tenant_id>/products/kriyohr/trial', KriyoHRTrialGrant.as_view()),
     path("products/<slug:product>/pricing", StandaloneProductPricingAdmin.as_view()),
     path("companies/<uuid:tenant_id>/products/<slug:product>/trial", StandaloneProductTrialGrant.as_view()),
+    path("companies/<uuid:tenant_id>/products/<slug:product>/assign", StandaloneProductPaidAssignment.as_view()),
+    path("products/<slug:product>/subscriptions/<uuid:subscription_id>/offline-payments", StandaloneOfflinePaymentRecord.as_view()),
+    path("products/<slug:product>/payments/<uuid:payment_id>/receipt", AdminProductReceiptDownload.as_view()),
     path("analytics/products/<slug:product>/dashboard", StandaloneProductDashboard.as_view()),
     path(
         "analytics/products/<slug:product>/subscriptions/<uuid:subscription_id>/payments",

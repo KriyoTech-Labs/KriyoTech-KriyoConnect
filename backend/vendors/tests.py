@@ -9,7 +9,8 @@ from django.test import override_settings
 from PIL import Image
 from reportlab.pdfgen.canvas import Canvas
 
-from invoices.tasks import _calculated_extracted_line_total, _clean_line_data
+from invoices.tasks import _clean_line_data
+from rule_reconciliation.services.invoice_parser_service import finalize_extraction
 from vendors.services import ManualExtractionProvider, NvidiaExtractionProvider, get_extraction_provider
 
 
@@ -49,12 +50,12 @@ def test_line_cleaning_keeps_cgst_sgst_and_igst_amounts_numeric():
     )
 
     assert cleaned == {
-        'cgst_rate': '9.0',
-        'cgst_amount': '36.00',
-        'sgst_rate': '9.0',
-        'sgst_amount': '36.00',
-        'igst_rate': '18',
-        'igst_amount': '72.00',
+        'cgst_rate': Decimal('9.0'),
+        'cgst_amount': Decimal('36.00'),
+        'sgst_rate': Decimal('9.0'),
+        'sgst_amount': Decimal('36.00'),
+        'igst_rate': Decimal('18'),
+        'igst_amount': Decimal('72.00'),
     }
 
 
@@ -65,7 +66,9 @@ def test_invoice_35_line_total_counts_tax_once():
         {'taxable_value': '2240.00', 'gst_amount': '403.20', 'cgst_amount': '201.60', 'sgst_amount': '201.60'},
     ]
 
-    assert _calculated_extracted_line_total(lines) == Decimal('4283.40')
+    result = finalize_extraction({'fields': {}, 'lines': lines, 'warnings': []})
+    assert Decimal(str(result['fields']['invoice_total'])) == Decimal('4283.40')
+    assert Decimal(str(result['fields']['gst_total'])) == Decimal('653.40')
 
 
 @override_settings(

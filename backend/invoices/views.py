@@ -44,7 +44,8 @@ from tenants.models import Branch, Tenant, default_branch_for
 from .models import DuplicateCheck, ExtractionResult, Invoice
 from .extraction import invoice_extraction_provider, queue_invoice_extraction
 from .policies import ensure_invoice_editable
-from procurement.models import GRN, PurchaseOrder
+from procurement.models import GRN, GRNLine, PurchaseOrder, PurchaseOrderLine, PurchaseOrderRevision
+from procurement.services import receipt_balance, record_purchase_order_revision
 from vendors.models import Vendor
 from matching.models import MatchingSetting
 from matching.services import run_matching
@@ -334,12 +335,14 @@ class InviteUser(APIView):
         if Membership.objects.filter(tenant=request.tenant, user__email=email).exists():
             return Response({'error': {'code': 'STATE_CONFLICT', 'message': 'User is already a member'}}, status=409)
         subscription = request.tenant.admin_subscriptions.select_related('plan').order_by('-created_at').first()
-        if subscription and subscription.plan.user_limit is not None:
+        from admin_console.platform_subscriptions import effective_user_limit
+        user_limit = effective_user_limit(subscription) if subscription else None
+        if user_limit is not None:
             active_members = Membership.objects.filter(tenant=request.tenant, is_active=True).count()
             pending_invites = Invitation.objects.filter(
                 tenant=request.tenant, accepted_at__isnull=True, expires_at__gt=timezone.now()
             ).count()
-            if active_members + pending_invites >= subscription.plan.user_limit:
+            if active_members + pending_invites >= user_limit:
                 return Response(
                     {
                         'error': {
@@ -368,9 +371,13 @@ class AcceptInvitation(NoStoreAuth, APIView):
         token = data.get("token")
         if not isinstance(token, str) or not 1 <= len(token) <= 256:
             return Response({"error": {"code": "NOT_FOUND", "message": "Invitation is invalid or expired"}}, status=404)
-        invitation = Invitation.objects.select_for_update().select_related("tenant").filter(token_hash=hashlib.sha256(token.encode()).hexdigest(), accepted_at__isnull=True, expires_at__gt=timezone.now(), tenant__is_deleted=False).first()
+        invitation = Invitation.objects.filter(token_hash=hashlib.sha256(token.encode()).hexdigest(), accepted_at__isnull=True, expires_at__gt=timezone.now(), tenant__is_deleted=False).first()
         if not invitation: return Response({"error": {"code": "NOT_FOUND", "message": "Invitation is invalid or expired"}}, status=404)
         Tenant.objects.select_for_update().get(pk=invitation.tenant_id)
+        invitation = Invitation.objects.select_for_update().select_related('tenant').filter(pk=invitation.pk,
+            token_hash=hashlib.sha256(token.encode()).hexdigest(), accepted_at__isnull=True,
+            expires_at__gt=timezone.now(), tenant__is_deleted=False).first()
+        if not invitation: return Response({"error": {"code": "NOT_FOUND", "message": "Invitation is invalid or expired"}}, status=404)
         password, name = data.get("password"), data.get("name", "")
         if not isinstance(name, str) or len(name) > 150 or not isinstance(password, str) or not 1 <= len(password) <= 1024:
             return Response({"error": {"code": "VALIDATION_ERROR", "message": "Enter a valid name and password."}}, status=400)
@@ -1025,242 +1032,72 @@ class InvoiceViewSet(BranchScopedViewSetMixin, viewsets.ModelViewSet):
         return Response(InvoiceSerializer(invoice, context={'request': request}).data)
 
 
-class ReconciliationStatus(APIView):
+class InvoiceHealthView(APIView):
     permission_classes = [HasTenantMembership]
 
+    def finalize_response(self, request, response, *args, **kwargs):
+        from django.utils.cache import add_never_cache_headers
+
+        response = super().finalize_response(request, response, *args, **kwargs)
+        add_never_cache_headers(response)
+        return response
+
+
+class ReconciliationStatus(InvoiceHealthView):
     def get(self, request, invoice_id=None):
-        """Get reconciliation status for invoices.
-        
-        If invoice_id is provided, returns status for that specific invoice.
-        Otherwise, returns summary reconciliation status for all invoices in the tenant.
-        
-        Returns:
-        - reconciliation_status: 'reconciled', 'needs_attention', 'problematic'
-        - calculated_total: taxable_total + gst_total - tds_total
-        - invoice_total: the invoice total field
-        - difference: calculated - invoice_total
-        - last_checked: when totals were last validated
-        - suggestions: list of recommended actions
-        """
-        from django.db.models import F, ExpressionWrapper, DecimalField
-        from django.db.models.functions import Coalesce
-        
-        tenant = request.tenant
-        
+        from .health import health_queryset, record, summary, top_discrepancies, visible_invoices
+
+        rows = health_queryset(visible_invoices(request))
         if invoice_id:
-            try:
-                invoice = Invoice.objects.select_related('vendor').get(pk=invoice_id, tenant=tenant)
-            except Invoice.DoesNotExist:
+            invoice = rows.filter(pk=invoice_id).first()
+            if invoice is None:
                 return Response({'error': {'code': 'NOT_FOUND', 'message': 'Invoice not found'}}, status=404)
-            
-            calculated = invoice.taxable_total + invoice.gst_total - invoice.tds_total
-            difference = calculated - invoice.invoice_total
-            
-            # Determine status
-            if abs(difference) <= 0.02:
-                reconciliation_status = 'reconciled'
-            elif invoice.status in {'APPROVED', 'PAYMENT_READY', 'EXPORTED'} and invoice.financial_locked_at:
-                reconciliation_status = 'problematic'
-            else:
-                reconciliation_status = 'needs_attention'
-            
-            # Build suggestions
+            data = record(invoice)
             suggestions = []
-            if abs(difference) > Decimal('0.02'):
-                suggestions.append('Review and adjust invoice total or tax calculations to match line items')
-            if not invoice.vendor_id:
-                suggestions.append('Link a valid supplier to the invoice')
-            if invoice.exceptions.filter(blocking=True).exclude(status__in=['RESOLVED', 'OVERRIDDEN']).exists():
+            if invoice.health_status != 'reconciled':
+                suggestions.append('Review invoice totals against the source document')
+            if data['vendor'] is None:
+                suggestions.append('Link a valid supplier in this workspace')
+            if invoice.exceptions.filter(tenant=request.tenant, blocking=True).exclude(
+                status__in=['RESOLVED', 'OVERRIDDEN'],
+            ).exists():
                 suggestions.append('Resolve blocking exceptions before proceeding')
-            if not invoice.lines.exists():
-                suggestions.append('Ensure invoice has line items with valid quantities and rates')
-            
-            return Response({
-                'invoice_id': str(invoice.id),
-                'invoice_number': invoice.invoice_number,
-                'reconciliation_status': reconciliation_status,
-                'calculated_total': str(calculated),
-                'invoice_total': str(invoice.invoice_total),
-                'difference': str(difference),
-                'difference_percentage': str(abs(difference / invoice.invoice_total * 100) if invoice.invoice_total else 0),
-                'last_checked': timezone.now().isoformat(),
-                'suggestions': suggestions,
-                'status': invoice.status,
-                'vendor': str(invoice.vendor_id) if invoice.vendor_id else None,
-                'payment_status': invoice.payment_status,
-            })
-        else:
-            # Summary for all invoices
-            qs = Invoice.objects.filter(tenant=tenant).annotate(
-                calculated=ExpressionWrapper(
-                    F('taxable_total') + F('gst_total') - F('tds_total'),
-                    output_field=DecimalField(max_digits=18, decimal_places=2)
-                )
+            if not invoice.lines.filter(tenant=request.tenant).exists():
+                suggestions.append('Review invoice line quantities and rates')
+            data.update(
+                difference_percentage=str(abs(invoice.health_difference / invoice.invoice_total * Decimal('100'))
+                                          if invoice.invoice_total else Decimal('0')),
+                last_checked=timezone.now().isoformat(), suggestions=suggestions,
             )
-            
-            # Calculate reconciliation health for each invoice
-            invoice_statuses = []
-            for invoice in qs[:200]:  # Limit to prevent large responses
-                difference = invoice.calculated - invoice.invoice_total
-                if abs(difference) <= 0.02:
-                    status = 'reconciled'
-                elif invoice.status in {'APPROVED', 'PAYMENT_READY', 'EXPORTED'} and invoice.financial_locked_at:
-                    status = 'problematic'
-                else:
-                    status = 'needs_attention'
-                
-                invoice_statuses.append({
-                    'invoice_id': str(invoice.id),
-                    'invoice_number': invoice.invoice_number,
-                    'status': invoice.status,
-                    'reconciliation_status': status,
-                    'calculated_total': str(invoice.calculated),
-                    'invoice_total': str(invoice.invoice_total),
-                    'difference': str(difference),
-                    'payment_status': invoice.payment_status,
-                    'vendor': str(invoice.vendor_id) if invoice.vendor_id else None,
-                })
-            
-            # Summary counts
-            total = qs.count()
-            reconciled = qs.filter(calculated=F('invoice_total')).count()
-            needs_attention = qs.exclude(
-                calculated=F('invoice_total')
-            ).exclude(
-                status__in={'APPROVED', 'PAYMENT_READY', 'EXPORTED'}
-            ).count()
-            problematic = qs.filter(
-                status__in={'APPROVED', 'PAYMENT_READY', 'EXPORTED'},
-                financial_locked_at__isnull=False
-            ).exclude(
-                calculated=F('invoice_total')
-            ).count()
-            
-            # Top discrepancies
-            top_discrepancies = qs.extra(
-                select={'abs_diff': 'ABS(taxable_total + gst_total - tds_total - invoice_total)'}
-            ).order_by('-abs_diff')[:10]
-            top_discrepancy_list = []
-            for inv in top_discrepancies:
-                diff = abs(float(inv.taxable_total + inv.gst_total - inv.tds_total - inv.invoice_total))
-                top_discrepancy_list.append({
-                    'invoice_id': str(inv.id),
-                    'invoice_number': inv.invoice_number,
-                    'difference': round(diff, 2),
-                    'calculated': str(float(inv.taxable_total + inv.gst_total - inv.tds_total)),
-                    'invoice_total': str(float(inv.invoice_total)),
-                })
-            
-            return Response({
-                'summary': {
-                    'total_invoices': total,
-                    'reconciled': reconciled,
-                    'needs_attention': needs_attention,
-                    'problematic': problematic,
-                    'reconciliation_rate': round(reconciled / total * 100, 1) if total > 0 else 0,
-                },
-                'invoices': invoice_statuses,
-                'top_discrepancies': top_discrepancy_list,
-            })
+            return Response(data)
+        return Response({
+            'summary': summary(rows),
+            'invoices': [record(row) for row in rows.order_by('-created_at', 'pk')[:200]],
+            'top_discrepancies': top_discrepancies(rows),
+        })
 
 
-class DashboardAPIView(APIView):
-    permission_classes = [HasTenantMembership]
-
+class DashboardAPIView(InvoiceHealthView):
     def get(self, request):
-        """Get dashboard data for invoice reconciliation monitoring.
-        
-        Returns summary statistics, status breakdown, and top discrepancies for dashboard display.
-        
-        Query params:
-        - days: int (7, 30, 90) - filter invoices by age (default: 30)
-        - status: filter by invoice status
-        """
-        from django.db.models import F, ExpressionWrapper, DecimalField, Count, Q
-        from django.db.models.functions import Coalesce, Abs
-        from django.utils import timezone
-        
-        tenant = request.tenant
+        from datetime import datetime, time
+        from .health import health_queryset, summary, top_discrepancies, visible_invoices
+
         days = request.query_params.get('days', '30')
         days = int(days) if days in {'7', '30', '90'} else 30
-        
-        # Base queryset
-        qs = Invoice.objects.filter(tenant=tenant)
-        
-        # Filter by days if needed
-        if days > 0:
-            qs = qs.filter(created_at__gte=timezone.localdate() - timezone.timedelta(days=days))
-        
-        total_count = qs.count()
-        
-        # Annotate calculated totals
-        qs = qs.annotate(
-            calculated=ExpressionWrapper(
-                F('taxable_total') + F('gst_total') - F('tds_total'),
-                output_field=DecimalField(max_digits=18, decimal_places=2)
-            )
-        )
-        
-        # Calculate reconciliation status for each invoice
-        reconciliation_data = []
-        status_counts = {}
-        
-        for invoice in qs:
-            difference = invoice.calculated - invoice.invoice_total
-            abs_diff = abs(difference)
-            
-            # Determine internal reconciliation status
-            if abs_diff <= 0.02:
-                internal_status = 'reconciled'
-            elif invoice.status in {'APPROVED', 'PAYMENT_READY', 'EXPORTED'} and invoice.financial_locked_at:
-                internal_status = 'problematic'
-            else:
-                internal_status = 'needs_attention'
-            
-            # Count statuses
-            status_key = invoice.status
-            status_counts[invoice.status] = status_counts.get(invoice.status, 0) + 1
-            
-            reconciliation_data.append({
-                'invoice_id': str(invoice.pk),
-                'invoice_number': invoice.invoice_number,
-                'status': invoice.status,
-                'internal_reconciliation_status': internal_status,
-                'calculated_total': str(invoice.calculated),
-                'invoice_total': str(invoice.invoice_total),
-                'difference': str(difference),
-                'difference_abs': str(abs_diff),
-                'payment_status': invoice.payment_status,
-                'vendor': str(invoice.vendor_id) if invoice.vendor_id else None,
-            })
-        
-        # Sort by absolute difference (largest first) for top discrepancies
-        reconciliation_data.sort(key=lambda x: float(x['difference_abs'] or 0), reverse=True)
-        
-        # Summary statistics
-        reconciled_count = sum(1 for d in reconciliation_data if d['internal_reconciliation_status'] == 'reconciled')
-        needs_attention_count = sum(1 for d in reconciliation_data if d['internal_reconciliation_status'] == 'needs_attention')
-        problematic_count = sum(1 for d in reconciliation_data if d['internal_reconciliation_status'] == 'problematic')
-        reconciliation_rate = round(reconciled_count / total_count * 100, 1) if total_count > 0 else 0
-        
-        # Top 10 discrepancies
-        top_discrepancies = reconciliation_data[:10]
-        
+        cutoff = timezone.make_aware(datetime.combine(timezone.localdate() - timedelta(days=days), time.min))
+        rows = visible_invoices(request).filter(created_at__gte=cutoff)
+        selected_status = request.query_params.get('status')
+        if selected_status:
+            if selected_status not in Invoice.Status.values:
+                return Response({'error': {'code': 'VALIDATION_ERROR', 'message': 'Invalid invoice status'}}, status=400)
+            rows = rows.filter(status=selected_status)
+        rows = health_queryset(rows)
+        totals = summary(rows)
         return Response({
-            'summary': {
-                'total_invoices': total_count,
-                'reconciled': reconciled_count,
-                'needs_attention': needs_attention_count,
-                'problematic': problematic_count,
-                'reconciliation_rate': reconciliation_rate,
-            },
-            'status_breakdown': status_counts,
-            'internal_reconciliation_breakdown': {
-                'reconciled': reconciled_count,
-                'needs_attention': needs_attention_count,
-                'problematic': problematic_count,
-            },
-            'top_discrepancies': top_discrepancies,
+            'summary': totals,
+            'status_breakdown': {item['status']: item['count'] for item in rows.values('status').annotate(count=Count('pk')).order_by()},
+            'internal_reconciliation_breakdown': {key: totals[key] for key in ('reconciled', 'needs_attention', 'problematic')},
+            'top_discrepancies': top_discrepancies(rows, dashboard=True),
             'generated_at': timezone.now().isoformat(),
         })
 

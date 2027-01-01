@@ -77,7 +77,8 @@ class PasswordResetConfirm(NoStoreAuth, APIView):
         except ValidationError as error:
             return Response({'error': ' '.join(error.messages)}, status=status.HTTP_400_BAD_REQUEST)
         user.set_password(password)
-        user.save(update_fields=["password"])
+        user.session_version += 1
+        user.save(update_fields=["password", "session_version"])
         tokens = OutstandingToken.objects.filter(user=user, expires_at__gt=timezone.now()).values_list("pk", flat=True)
         BlacklistedToken.objects.bulk_create([BlacklistedToken(token_id=pk) for pk in tokens], ignore_conflicts=True)
         from admin_console.models import AdminAuditLog, AdminStaff

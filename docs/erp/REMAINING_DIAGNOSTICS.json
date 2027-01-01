@@ -1,0 +1,804 @@
+{
+  "collected": 149,
+  "exit_code": 1,
+  "database": "isolated PostgreSQL",
+  "test_database": "test_erp_reporting_53485a840880",
+  "migrations": false,
+  "results": [
+    {
+      "nodeid": "admin_console/test_company_checkout.py::CompanyCheckoutTests::test_bad_signature_and_wrong_amount_cannot_activate",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_company_checkout.py::CompanyCheckoutTests::test_collect_now_creates_onboarding_subscription_without_trial",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_company_checkout.py::CompanyCheckoutTests::test_gateway_failure_keeps_company_and_creates_no_payment",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_company_checkout.py::CompanyCheckoutTests::test_missing_gateway_configuration_rejects_before_company_creation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_company_checkout.py::CompanyCheckoutTests::test_order_cannot_be_verified_for_another_company",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_company_checkout.py::CompanyCheckoutTests::test_order_uses_server_price_and_repeated_click_reuses_pending_order",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_company_checkout.py::CompanyCheckoutTests::test_renewal_date_and_duplicate_activation_are_safe",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_company_checkout.py::CompanyCheckoutTests::test_support_and_tenant_owner_cannot_use_staff_checkout",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "case.py:918",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "admin_console/test_company_checkout.py::CompanyCheckoutTests::test_verify_and_later_webhook_activate_only_once",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_launch_pricing.py::test_launch_price_review_is_previewable_audited_and_preserves_financial_history",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "query.py:635",
+      "failure_type": "admin_console.models.Feature.DoesNotExist"
+    },
+    {
+      "nodeid": "admin_console/test_product_access.py::test_product_defaults_company_overrides_and_inheritance",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_product_access.py::test_shared_report_and_collection_actions_are_gated_independently",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_product_access.py::test_profitability_endpoints_follow_kriyoroute_plan_and_company_settings",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "test_product_access.py:130",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "admin_console/test_product_access.py::test_product_settings_require_super_admin_and_strict_values",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_product_access.py::test_admin_lists_show_plan_defaults_and_effective_company_access",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "test_product_access.py:162",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "admin_console/test_product_access.py::test_company_detail_subscription_and_product_sources_use_the_latest_plan",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "test_product_access.py:185",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "admin_console/test_product_access.py::test_company_product_filter_resolves_overrides_before_pagination",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_product_access.py::test_company_list_and_csv_use_the_same_filters_and_export_all_matching_pages",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_solution_plans.py::test_solution_package_prices_and_access_are_explicit_and_replay_safe",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "seed_solution_plans.py:17",
+      "failure_type": "django.core.management.base.CommandError"
+    },
+    {
+      "nodeid": "admin_console/test_solution_plans.py::test_chatbot_rollout_updates_named_plans_and_preserves_company_overrides",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "test_solution_plans.py:51",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "admin_console/test_system_health.py::test_system_health_reports_real_evidence_and_check_times",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_system_health.py::test_system_health_distinguishes_missing_signals_and_webhook_failures",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_system_health.py::test_system_health_is_super_admin_only_and_read_only",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_system_health.py::test_monitor_records_incident_until_recovery_and_history_returns_duration",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "_connection_base.py:539",
+      "failure_type": "django.db.utils.OperationalError"
+    },
+    {
+      "nodeid": "admin_console/test_system_health.py::test_incident_alerts_are_sent_once_to_active_super_admins",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_admin_can_change_own_password_with_current_password",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_admin_mfa_setup_and_verification_lifecycle",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "case.py:918",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_admin_refund_is_requested_server_side_and_waits_for_webhook",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_audit_records_are_append_only_at_model_api",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_bootstrap_command_creates_one_high_entropy_super_admin_and_refuses_reuse",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_captured_webhook_task_activates_only_once",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_company_admin_can_reissue_unaccepted_invitation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_company_dashboard_returns_payment_totals",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_company_delete_revokes_access_and_retains_records",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_company_list_filters_trials_ending_soon_and_overdue_billing",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_company_onboarding_creates_owner_invitation_subscription_and_audit",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_company_ownership_transfer_and_member_access_are_audited",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "case.py:918",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_console_email_backend_is_not_reported_as_delivered",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_entitlement_override_is_audited_and_takes_precedence",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_failed_owner_invitation_delivery_is_visible_and_retryable",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_fleet_and_trips_is_configurable_as_plan_and_company_entitlement",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_frontend_success_claim_without_captured_server_payment_never_activates",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_internal_admin_login_rejects_tenant_user_and_accepts_provisioned_staff",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_invitation_maintenance_republishes_due_delivery",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_invoice_creation_updates_monthly_usage_counter",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_invoice_limit_is_enforced_for_active_subscription",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_invoice_quota_is_enforced_for_model_creation_and_zero_override",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_offline_bank_payment_records_receipt_and_activates_plan",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_order_paid_provider_read_runs_after_durable_claim_and_duplicate_worker_is_fenced",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_owner_invitation_delivery_sends_and_discards_encrypted_token",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_past_due_tenant_can_read_but_cannot_write",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_payment_failed_webhook_marks_pending_payment_failed_without_activation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_product_api_checks_plan_feature_entitlement",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_razorpay_checkout_order_verify_and_duplicate_webhook_lifecycle",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_razorpay_signatures_use_server_secrets",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_read_only_admin_cannot_change_company_or_plan",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_shared_login_marks_admin_for_admin_panel_redirect",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_shared_login_marks_company_member_as_workspace_account",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_super_admin_bulk_lifecycle_change_updates_and_audits_each_company",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_super_admin_bulk_lifecycle_prevalidates_all_companies_before_changing_any",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_super_admin_can_create_another_super_admin",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_super_admin_can_save_update_list_and_delete_named_company_views",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_super_admin_staff_access_change_is_audited_and_revokes_sessions",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_support_role_does_not_receive_revenue_or_company_financial_records",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_tenant_token_cannot_access_control_plane",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_trial_extension_rejects_stale_subscriptions_and_unprivileged_staff",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_trial_extension_uses_the_later_of_now_and_current_expiry",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_verified_payment_activates_subscription_and_creates_billing_invoice",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_webhook_requires_signature_and_is_idempotently_queued",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/tests.py::AdminConsoleTests::test_zero_day_plan_rejects_trial_and_allows_payment_later",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "commercial/tests.py::test_pipeline_and_quotation_lifecycle",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "commercial/tests.py::test_access_scope_and_expiry",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "tests.py:106",
+      "failure_type": "TypeError"
+    },
+    {
+      "nodeid": "commercial/tests.py::test_accepted_quote_creates_one_order_and_tracks_dispatch_milestones",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "matching/tests.py::test_clean_three_way_match_passes",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "tests.py:56",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "matching/tests.py::test_matching_flags_rate_and_missing_receipt",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "tests.py:89",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "matching/tests.py::test_same_vendor_invoice_number_is_flagged_without_duplicate_exception_spam",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "reconciliation/tests.py::test_reconciliation_is_deterministic_and_does_not_auto_approve",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "tests.py:83",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "reconciliation/tests.py::test_fuzzy_and_ml_scores_are_advisory_only",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "reconciliation/tests.py::test_pending_duplicate_is_potential_not_fraud",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "cursor.py:117",
+      "failure_type": "django.db.utils.DataError"
+    },
+    {
+      "nodeid": "reconciliation/tests.py::test_api_scopes_sessions_and_matches_by_tenant",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "tests.py:145",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "reconciliation/tests.py::test_session_create_and_synchronous_run_endpoint",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "tests.py:164",
+      "failure_type": "AttributeError"
+    },
+    {
+      "nodeid": "reconciliation/tests.py::test_policy_endpoint_updates_thresholds_without_auto_approval",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "encoder.py:182",
+      "failure_type": "TypeError"
+    },
+    {
+      "nodeid": "partners/test_kriyopay_only.py::test_reseller_endpoints_are_retired_and_hints_do_not_select_schema",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "test_kriyopay_only.py:23",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_clean_valid_totals",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_clean_invalid_totals_raise",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_clean_boundary_tolerance",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_clean_over_tolerance_raise",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_status_api_single",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_status_api_summary",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_dashboard_api_includes_domain_status",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_financial_unlock_api",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_erp_note_validation_min_10_chars",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_domain_reconciliation_management_command_structure",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_reconciliation_management_command_structure",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_unlock_single_invoice_management_command_structure",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_unified_reconciliation_model_creation",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "cursor.py:117",
+      "failure_type": "django.db.utils.IntegrityError"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_coordinator_full_pipeline",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_coordinator_internal_reconciliation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_coordinator_bank_reconciliation",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "test_domain_unification.py:494",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_coordinator_gst_reconciliation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_coordinator_tds_reconciliation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_save_triggers_clean",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_save_valid_passes",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_clean_method_error_message_format",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_multiple_invoices_domain_status",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_create_unified_record_integration",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "test_domain_unification.py:706",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_clean_with_gst_and_tds",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_clean_with_negative_difference",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_rate_calculation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_flow.py::test_arrival_issues_daily_tokens_idempotently_and_existing_qr_joins_queue",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_flow.py::test_doctor_fifo_recall_skip_restore_pause_and_shared_encounter_finish",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_flow.py::test_transfer_preserves_appointment_and_encounter_and_requires_assigned_doctor",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_flow.py::test_display_is_token_only_expiring_rotatable_and_not_an_erp_credential",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_flow.py::test_patient_status_owned_only_and_current_consent_applies",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_flow.py::test_reports_use_measured_seconds_and_private_exports",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_flow.py::test_scope_revocation_stale_versions_and_cancel_synchronization",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "cursor.py:117",
+      "failure_type": "django.db.utils.DataError"
+    },
+    {
+      "nodeid": "healthcare/test_flow.py::test_active_patient_and_doctor_database_constraints",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_flow.py::test_department_policy_and_foreign_department_transfer_are_enforced",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_flow.py::test_patient_queue_polling_has_a_separate_read_budget",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_flow.py::test_consultation_requires_current_clinical_consent_and_display_rechecks_module",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_patient_accounting_deposit_application_refund_and_independent_posting",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_invoice_credit_and_financial_scope",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_medication_witness_replay_and_dispensed_quantity_cap",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_specialist_episode_requires_independent_approval_and_records_history[MATERNITY]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_specialist_episode_requires_independent_approval_and_records_history[NEONATAL]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_specialist_episode_requires_independent_approval_and_records_history[DIALYSIS]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_specialist_episode_requires_independent_approval_and_records_history[ONCOLOGY]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_specialist_episode_requires_independent_approval_and_records_history[EMERGENCY]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_blood_screening_crossmatch_and_issue_traceability",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_shared_erp_posting_cannot_bypass_blood_screening_or_repeat_unit_issue",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_observation_encryption_consent_and_schema_integrity",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_private_clinical_upload_and_revoked_consent",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "_connection_base.py:539",
+      "failure_type": "django.db.utils.OperationalError"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_cssd_independent_release_and_used_tray_reprocessing",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_ambulance_mortuary_diet_and_waste_workflows",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_reviewed_identity_consolidation_preserves_historical_records",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_identity_consolidation_moves_portal_and_applies_latest_consent_to_alias_history",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_signed_chart_addenda_and_staff_entered_emergency_queue",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_radiology_schedule_independent_verification_and_portal_release",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_bed_turnover_blocks_readmission_until_independent_release",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_all_registered_hospital_schemas_reports_and_default_off_controls",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_reference_directory_search_reaches_records_beyond_initial_hints",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_hospital.py::test_hospital_reminders_are_generic_idempotent_and_follow_current_access",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_tariffs_documents.py::test_insurer_tariffs_validate_snapshot_and_amendments",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_tariffs_documents.py::test_tariff_overlap_immutability_missing_mapping_and_scope",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "healthcare/test_tariffs_documents.py::test_private_documents_versions_download_and_current_access",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "_connection_base.py:539",
+      "failure_type": "django.db.utils.OperationalError"
+    },
+    {
+      "nodeid": "healthcare/test_tariffs_documents.py::test_private_uploads_fail_closed_and_cleanup",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_system_health.py::test_monitor_reports_unreachable_api",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "partners/test_kriyopay_only.py::test_retired_reseller_tokens_cannot_enter_kriyopay",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "partners/test_kriyopay_only.py::test_old_reseller_jobs_are_refused",
+      "phase": "call",
+      "outcome": "passed"
+    }
+  ]
+}

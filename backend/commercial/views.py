@@ -144,6 +144,7 @@ class QuoteAccess(CommercialView):
 
 class QuoteList(QuoteAccess, generics.ListAPIView):
     serializer_class = QuoteListSerializer
+    pagination_class = LeadPagination
 
     def get_queryset(self):
         rows = super().get_queryset()

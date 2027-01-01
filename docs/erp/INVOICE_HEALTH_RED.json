@@ -1,0 +1,37 @@
+{
+  "collected": 4,
+  "exit_code": 1,
+  "database": "isolated PostgreSQL",
+  "test_database": "test_erp_reporting_a91be6634d80",
+  "migrations": false,
+  "results": [
+    {
+      "nodeid": "invoices/test_reconciliation_scope.py::test_health_detail_enforces_branch_tenant_and_vendor_ownership",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "test_reconciliation_scope.py:47",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "invoices/test_reconciliation_scope.py::test_summary_and_dashboard_share_exact_tolerance_and_scope",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "test_reconciliation_scope.py:65",
+      "failure_type": "AttributeError"
+    },
+    {
+      "nodeid": "invoices/test_reconciliation_scope.py::test_health_summary_preserves_large_decimal_evidence",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "test_reconciliation_scope.py:82",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "invoices/test_reconciliation_scope.py::test_health_payload_is_bounded_but_summary_counts_all_rows",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "test_reconciliation_scope.py:97",
+      "failure_type": "AssertionError"
+    }
+  ]
+}

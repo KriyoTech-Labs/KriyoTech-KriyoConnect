@@ -18,250 +18,134 @@ from rest_framework import status
 
 from contracts.models import (
     Contract, ContractType, ContractDocument, ContractClause,
-    ContractRisk, ContractObligation, ContractSLA
+    ContractRisk, ContractObligation, ContractSLA, ContractRenewal, ContractClauseCategory
 )
 from tenants.models import Tenant
 from vendors.models import Vendor
 from contracts.views import ContractViewSet
+from accounts.models import User, Membership
 
 
 class ContractViewAPITests(APITestCase):
-    """Test Contract API endpoints using Django REST Framework test client."""
+    """Mounted contract API; legacy placeholder actions remain unavailable."""
 
     def setUp(self):
-        """Set up test fixtures for each test."""
-        self.user = User.objects.create_user(
-            email='api_test@kriyotech.com',
-            username='apitest',
-            password='testpass123'
-        )
-        self.tenant = Tenant.objects.create(
-            name='API Test Tenant',
-            workspace_key='api-tkt',
-        )
-        self.vendor = Vendor.objects.create(
-            name='API Test Vendor',
-            code='APITEST',
-        )
-        
-        # Authenticate the test client
-        self.client.force_authenticate(user=self.user)
-        
-        # Create test contract
-        self.contract = Contract.objects.create(
-            tenant=self.tenant,
-            title='API Test Contract',
-            contract_number='CON-API-001',
-            counterparty='API Test Party',
-            status='DRAFT',
-            currency='INR',
-            contract_value=Decimal('100000.00'),
-            payment_terms='Net 30',
-            department='Legal',
-            owner=self.user,
-            vendor=self.vendor,
-        )
+        from healthcare.tests import client_for, grant
+        from django.utils import timezone
+        from datetime import timedelta
+        self.tenant = Tenant.objects.create(name='API tenant', workspace_key='api-tkt')
+        self.branch = self.tenant.branches.get(is_default=True)
+        self.client, self.user = client_for(self.tenant, 'OWNER', self.branch)
+        grant(self.tenant, 'healthcare')
+        self.vendor = Vendor.objects.create(tenant=self.tenant, name='Supplier', approved=True)
+        today = timezone.localdate()
+        self.payload = {
+            'title': 'API Test Contract', 'contract_number': 'CON-API-001',
+            'department': 'legal', 'vendor': str(self.vendor.pk),
+            'effective_date': str(today), 'expiry_date': str(today + timedelta(days=365)),
+            'rates': [{'item_code': 'SERVICE', 'uom': 'EA', 'unit_rate': '100.00'}],
+        }
+        response = self.client.post('/api/v1/contracts/', self.payload, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.contract = Contract.objects.get(pk=response.data['id'])
+        self.endpoint = f'/api/v1/contracts/{self.contract.pk}'
 
     def test_list_contracts(self):
-        """Test GET /api/v1/contracts/ list endpoint."""
         response = self.client.get('/api/v1/contracts/')
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertTrue('results' in response.data or len(response.data) > 0)
-        # Verify our test contract is in the list
-        contract_numbers = [c['contract_number'] for c in response.data]
-        self.assertIn('CON-API-001', contract_numbers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['count'], 1)
+        self.assertEqual(str(response.data['results'][0]['id']), str(self.contract.pk))
 
     def test_list_contracts_with_status_filter(self):
-        """Test filtering contracts by status."""
-        # Create another contract with different status
-        Contract.objects.create(
-            tenant=self.tenant,
-            title='Completed Contract',
-            contract_number='CON-CMP-002',
-            counterparty='Another Party',
-            status='EXECUTED',
-        )
-        
-        response = self.client.get('/api/v1/contracts/', {'status': 'DRAFT'})
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        # Should only return DRAFT contracts
-        contract_numbers = [c['contract_number'] for c in response.data]
-        self.assertIn('CON-API-001', contract_numbers)
-        self.assertNotIn('CON-CMP-002', contract_numbers)
+        # Retired viewset filters cannot bypass the active tenant scope.
+        self._assert_foreign_excluded({'status': 'DRAFT'})
 
     def test_list_contracts_with_counterparty_filter(self):
-        """Test filtering contracts by counterparty."""
-        Contract.objects.create(
-            tenant=self.tenant,
-            title='Other Contract',
-            contract_number='CON-OTHER-003',
-            counterparty='Different Party',
-            status='DRAFT',
-        )
-        
-        response = self.client.get('/api/v1/contracts/', {'counterparty': 'API Test Party'})
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        contract_numbers = [c['contract_number'] for c in response.data]
-        self.assertIn('CON-API-001', contract_numbers)
-        self.assertNotIn('CON-OTHER-003', contract_numbers)
+        self._assert_foreign_excluded({'counterparty': self.vendor.name})
 
     def test_list_contracts_with_search_query(self):
-        """Test searching contracts by query parameter."""
-        response = self.client.get('/api/v1/contracts/', {'q': 'API Test'})
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        contract_numbers = [c['contract_number'] for c in response.data]
-        self.assertIn('CON-API-001', contract_numbers)
+        self._assert_foreign_excluded({'search': 'Contract'})
+
+    def _assert_foreign_excluded(self, query):
+        other = Tenant.objects.create(name='Other', workspace_key='other-api')
+        foreign = Contract.objects.create(tenant=other, title='Contract', counterparty=self.vendor.name)
+        response = self.client.get('/api/v1/contracts/', query)
+        self.assertEqual(response.status_code, 200)
+        ids = {str(row['id']) for row in response.data['results']}
+        self.assertIn(str(self.contract.pk), ids)
+        self.assertNotIn(str(foreign.pk), ids)
 
     def test_retrieve_contract(self):
-        """Test GET /api/v1/contracts/{id}/ retrieve endpoint."""
-        url = f'/api/v1/contracts/{self.contract.id}/'
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data['title'], 'API Test Contract')
-        self.assertEqual(response.data['contract_number'], 'CON-API-001')
+        response = self.client.get(self.endpoint)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['title'], self.contract.title)
+        self.assertEqual(Decimal(response.data['rates'][0]['unit_rate']), Decimal('100'))
 
     def test_retrieve_contract_404(self):
-        """Test that retrieving non-existent contract returns 404."""
-        url = '/api/v1/contracts/999999/'
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(self.client.get(f'/api/v1/contracts/{uuid.uuid4()}').status_code, 404)
 
     def test_create_contract(self):
-        """Test POST /api/v1/contracts/ create endpoint."""
-        url = '/api/v1/contracts/'
-        data = {
-            'title': 'New Created Contract',
-            'contract_number': 'CON-NEW-001',
-            'counterparty': 'New Party',
-            'status': 'DRAFT',
-            'currency': 'USD',
-            'contract_value': '75000.00',
-            'department': 'Procurement',
-        }
-        response = self.client.post(url, data, format='json')
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(response.data['title'], 'New Created Contract')
-        self.assertEqual(response.data['contract_number'], 'CON-NEW-001')
-        self.assertEqual(response.data['currency'], 'USD')
+        data = {**self.payload, 'contract_number': 'CON-API-002'}
+        response = self.client.post('/api/v1/contracts/', data, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        row = Contract.objects.get(pk=response.data['id'])
+        self.assertEqual(row.tenant_id, self.tenant.pk)
+        self.assertEqual(row.branch_id, self.branch.pk)
+        self.assertEqual(row.created_by_id, self.user.pk)
+        self.assertEqual(row.status, 'DRAFT')
 
     def test_create_contract_missing_required(self):
-        """Test that creating contract without required fields fails."""
-        url = '/api/v1/contracts/'
-        data = {
-            'title': 'Incomplete Contract',
-            # Missing required fields
-        }
-        response = self.client.post(url, data, format='json')
-        # Should fail validation
-        self.assertIn(response.status_code, [status.HTTP_400_BAD_REQUEST])
+        response = self.client.post('/api/v1/contracts/', {'title': 'Incomplete'}, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Contract.objects.filter(tenant=self.tenant).count(), 1)
 
     def test_update_contract(self):
-        """Test PUT /api/v1/contracts/{id}/ update endpoint."""
-        url = f'/api/v1/contracts/{self.contract.id}/'
-        data = {
-            'title': 'Updated Contract Title',
-            'risk_rating': 'HIGH',
-        }
-        response = self.client.put(url, data, format='json')
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data['title'], 'Updated Contract Title')
-        self.assertEqual(response.data['risk_rating'], 'HIGH')
+        self.assertEqual(self.client.put(self.endpoint, {'status': 'APPROVED'}, format='json').status_code, 405)
+        self._unchanged()
 
     def test_partial_update_contract(self):
-        """Test PATCH /api/v1/contracts/{id}/ partial update endpoint."""
-        url = f'/api/v1/contracts/{self.contract.id}/'
-        data = {
-            'risk_rating': 'CRITICAL',
-        }
-        response = self.client.patch(url, data, format='json')
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data['risk_rating'], 'CRITICAL')
-        # Ensure other fields unchanged
-        self.assertEqual(response.data['title'], 'API Test Contract')
+        self.assertEqual(self.client.patch(self.endpoint, {'status': 'APPROVED'}, format='json').status_code, 405)
+        self._unchanged()
 
     def test_delete_contract(self):
-        """Test DELETE /api/v1/contracts/{id}/ delete endpoint."""
-        url = f'/api/v1/contracts/{self.contract.id}/'
-        response = self.client.delete(url)
-        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
-        # Verify contract is deleted
-        self.assertFalse(Contract.objects.filter(id=self.contract.id).exists())
+        self.assertEqual(self.client.delete(self.endpoint).status_code, 405)
+        self._unchanged()
 
-    # Financial metrics endpoint tests
+    def _unchanged(self):
+        self.contract.refresh_from_db()
+        self.assertEqual(self.contract.status, 'DRAFT')
+        self.assertEqual(self.contract.version, 1)
+        self.assertIsNone(self.contract.approved_by_id)
+
+    def _retired(self, suffix, method='get', data=None):
+        response = getattr(self.client, method)(self.endpoint + '/' + suffix + '/', data or {}, format='json')
+        self.assertEqual(response.status_code, 404)
+        self._unchanged()
+
     def test_financial_metrics_endpoint(self):
-        """Test GET /api/v1/contracts/{id}/financial-metrics/."""
-        url = f'/api/v1/contracts/{self.contract.id}/financial-metrics/'
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIn('contract_value', response.data)
-        self.assertIn('financial_risk_score', response.data)
+        self._retired('financial-metrics')
 
     def test_invoice_integration_endpoint(self):
-        """Test GET /api/v1/contracts/{id}/invoice-integration/."""
-        url = f'/api/v1/contracts/{self.contract.id}/invoice-integration/'
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIn('unpaid_contract_amount', response.data)
+        self._retired('invoice-integration')
 
     def test_payment_schedule_endpoint(self):
-        """Test GET /api/v1/contracts/{id}/payment-schedule/."""
-        url = f'/api/v1/contracts/{self.contract.id}/payment-schedule/'
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIn('schedule_type', response.data)
+        self._retired('payment-schedule')
 
-    # Risk summary endpoint tests
     def test_risk_summary_endpoint(self):
-        """Test GET /api/v1/contracts/{id}/risk-summary/."""
-        # First create a contract with some analysis
-        Contract.objects.create(
-            tenant=self.tenant,
-            title='Risk Analysis Contract',
-            contract_number='CON-RISK-ANALYSIS',
-            counterparty='Risk Party',
-            status='ANALYSIS_COMPLETE',
-        )
-        
-        url = f'/api/v1/contracts/{self.contract.id}/risk-summary/'
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIn('total_risks', response.data)
-        self.assertIn('risk_summary_by_severity', response.data)
+        self._retired('risk-summary')
 
-    # Comparison endpoint tests
     def test_contract_comparison_endpoint(self):
-        """Test GET /api/v1/contracts/{id}/compare/{other_id}/."""
-        other_contract = Contract.objects.create(
-            tenant=self.tenant,
-            title='Comparison Contract',
-            contract_number='CON-COMP-002',
-            counterparty='Comparison Party',
-            status='EXECUTED',
-        )
-        
-        url = f'/api/v1/contracts/{self.contract.id}/compare/{other_contract.id}/'
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIn('contract_1', response.data)
-        self.assertIn('contract_2', response.data)
+        self._retired('compare', 'post', {'contract_ids': [str(self.contract.pk)]})
 
-    # Assistant query endpoint tests
     def test_assistant_query_endpoint(self):
-        """Test POST /api/v1/contracts/assistant/query/."""
-        url = '/api/v1/contracts/assistant/query/'
-        data = {
-            'query': 'What is the contract value?',
-        }
-        response = self.client.post(url, data, format='json')
-        # Should return 200 or 400 (if no query provided, but we provided one)
-        self.assertIn(response.status_code, [status.HTTP_200_OK, status.HTTP_400_BAD_REQUEST])
+        response = self.client.post('/api/v1/contracts/assistant/query/', {'query': 'Summarize'}, format='json')
+        self.assertEqual(response.status_code, 404)
+        self._unchanged()
 
     def test_assistant_query_empty(self):
-        """Test assistant query with empty query fails."""
-        url = '/api/v1/contracts/assistant/query/'
-        data = {'query': ''}
-        response = self.client.post(url, data, format='json')
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        response = self.client.post('/api/v1/contracts/assistant/query/', {'query': ''}, format='json')
+        self.assertEqual(response.status_code, 404)
+        self._unchanged()
 
 
 class ContractSerializerTests(TestCase):
@@ -347,36 +231,19 @@ class ContractFinancialIntegrationTests(APITestCase):
         )
 
     def test_financial_metrics_computation(self):
-        """Test financial metrics endpoint returns computed values."""
-        url = f'/api/v1/contracts/{self.contract.id}/financial-metrics/'
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        data = response.data
-        # Verify structure
-        self.assertIn('contract_value', data)
-        self.assertIn('currency', data)
-        self.assertIn('cash_flow_impact', data)
-        self.assertIn('financial_risk_score', data)
-        self.assertIn('duplicate_risk', data)
+        """Retired estimates must not be exposed as computed financial evidence."""
+        response = self.client.get(f'/api/v1/contracts/{self.contract.pk}/financial-metrics/')
+        self.assertEqual(response.status_code, 404)
+        self.contract.refresh_from_db()
+        self.assertEqual(self.contract.contract_value, Decimal('200000'))
 
     def test_duplicate_risk_detection(self):
-        """Test duplicate risk detection in financial metrics."""
-        # Create a similar contract
-        Contract.objects.create(
-            tenant=self.tenant,
-            title='Similar Contract',
-            contract_number='CON-SIM-002',
-            counterparty='Finance Party',  # Same counterparty
-            status='DRAFT',
-            currency='INR',
-            contract_value=Decimal('180000.00'),  # Close value
-        )
-        
-        url = f'/api/v1/contracts/{self.contract.id}/financial-metrics/'
-        response = self.client.get(url)
-        data = response.data
-        self.assertIn('duplicate_risk', data)
-        # Should detect similar contracts
+        """Similar values do not create a fabricated persisted risk assessment."""
+        Contract.objects.create(tenant=self.tenant, title='Similar', counterparty='Finance Party',
+                                contract_value=Decimal('180000'))
+        response = self.client.get(f'/api/v1/contracts/{self.contract.pk}/financial-metrics/')
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.contract.risks.count(), 0)
 
 
 class ContractModelRelationshipTests(TestCase):
@@ -441,7 +308,7 @@ class ContractModelRelationshipTests(TestCase):
             ContractClause.objects.create(
                 contract=contract,
                 title=f'Clause {i+1}',
-                category='payment_terms',
+                category=ContractClauseCategory.objects.get_or_create(name='payment_terms')[0],
                 clause_text=f'Payment clause number {i+1}',
                 clause_order=i+1,
             )
@@ -466,7 +333,7 @@ class ContractModelRelationshipTests(TestCase):
                 risk_id=f'RISK-{i+1:03d}',
                 title=f'Risk {i+1}',
                 severity=['LOW', 'MEDIUM', 'HIGH'][i],
-                risk_category='Test',
+                risk_category=ContractClauseCategory.objects.get_or_create(name='Test')[0],
             )
         
         self.assertEqual(contract.risks.count(), 3)

@@ -1,0 +1,250 @@
+{
+  "collected": 47,
+  "exit_code": 1,
+  "database": "isolated PostgreSQL",
+  "test_database": "test_erp_reporting_e7121c64334a",
+  "migrations": false,
+  "results": [
+    {
+      "nodeid": "admin_console/test_solution_catalog.py::test_pricing_update_is_audited_and_does_not_change_plan_or_access",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_solution_catalog.py::test_invalid_prices_cannot_change_catalog[-1]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_solution_catalog.py::test_invalid_prices_cannot_change_catalog[True]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_solution_catalog.py::test_invalid_prices_cannot_change_catalog[1.2]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_solution_catalog.py::test_invalid_prices_cannot_change_catalog[100.00]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_solution_catalog.py::test_pricing_is_super_admin_only_and_reason_is_required",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_solution_catalog.py::test_fleet_module_override_is_enforced_at_api",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_solution_catalog.py::test_legacy_company_master_override_keeps_access_until_module_is_configured",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_solution_catalog.py::test_control_tower_entitlement_inherits_fleet_and_respects_plan_settings",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_clean_valid_totals",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_clean_invalid_totals_raise",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_clean_boundary_tolerance",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_clean_over_tolerance_raise",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_status_api_single",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_status_api_summary",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_dashboard_api_includes_domain_status",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_financial_unlock_api",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_erp_note_validation_min_10_chars",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_domain_reconciliation_management_command_structure",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_reconciliation_management_command_structure",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_unlock_single_invoice_management_command_structure",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_unified_reconciliation_model_creation",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "cursor.py:117",
+      "failure_type": "django.db.utils.IntegrityError"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_coordinator_full_pipeline",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_coordinator_internal_reconciliation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_coordinator_bank_reconciliation",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "test_domain_unification.py:494",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_coordinator_gst_reconciliation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_coordinator_tds_reconciliation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_save_triggers_clean",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_invoice_save_valid_passes",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_clean_method_error_message_format",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_multiple_invoices_domain_status",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_create_unified_record_integration",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "test_domain_unification.py:706",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_clean_with_gst_and_tds",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_clean_with_negative_difference",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_domain_unification.py::test_reconciliation_rate_calculation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_reconciliation_scope.py::test_health_detail_enforces_branch_tenant_and_vendor_ownership",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_reconciliation_scope.py::test_summary_and_dashboard_share_exact_tolerance_and_scope",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_reconciliation_scope.py::test_health_summary_preserves_large_decimal_evidence",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_reconciliation_scope.py::test_health_payload_is_bounded_but_summary_counts_all_rows",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_extraction_reliability.py::test_transient_failure_stays_queued_for_automatic_retry",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_extraction_reliability.py::test_retry_budget_ends_in_actionable_failure",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_extraction_reliability.py::test_duplicate_delivery_does_not_call_provider_twice",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_extraction_reliability.py::test_processing_job_is_not_claimed_twice",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_extraction_reliability.py::test_stalled_job_released_and_late_worker_cannot_overwrite",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_extraction_reliability.py::test_old_queued_job_does_not_override_new_extraction",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_extraction_reliability.py::test_permanent_error_does_not_retry_or_expose_provider_details",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "erp/tests.py::test_unapproved_invoice_cannot_prepare_and_source_change_blocks_send",
+      "phase": "call",
+      "outcome": "passed"
+    }
+  ]
+}

@@ -108,12 +108,10 @@ export const iconProducts = [
 
 export type IconProduct = (typeof iconProducts)[number];
 export type ProductSlug = IconProduct["slug"];
-type ProductAccessSource = "default" | "plan" | "company" | "product_subscription";
+type ProductAccessSource =
+  "default" | "plan" | "company" | "product_subscription";
 export type ProductAccess = Partial<
-  Record<
-    ProductSlug,
-    { enabled: boolean; source: ProductAccessSource }
-  >
+  Record<ProductSlug, { enabled: boolean; source: ProductAccessSource }>
 > & {
   kriyohr?: { enabled: boolean; source: "product_subscription" };
   kriyocrm?: { enabled: boolean; source: ProductAccessSource };
@@ -123,6 +121,6 @@ export type ProductAccess = Partial<
   };
 };
 
-export function productIconUrl(slug: IconProduct["slug"]) {
+export function productIconUrl(slug: IconProduct["slug"] | "healthcare") {
   return `/product-icons/${slug}.svg`;
 }

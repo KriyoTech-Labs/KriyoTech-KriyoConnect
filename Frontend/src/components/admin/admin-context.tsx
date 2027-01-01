@@ -4,6 +4,7 @@ export type AdminIdentity = {
   email: string;
   name?: string;
   role: string;
+  capabilities?: string[];
   is_platform?: boolean;
 };
 export const AdminIdentityContext = createContext<AdminIdentity | null>(null);

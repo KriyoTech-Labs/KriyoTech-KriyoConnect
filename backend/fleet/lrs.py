@@ -1,6 +1,7 @@
 import json
 import re
 import textwrap
+import qrcode
 from decimal import Decimal
 from io import BytesIO
 

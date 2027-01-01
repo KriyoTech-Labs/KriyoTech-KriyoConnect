@@ -3,6 +3,7 @@ General Ledger Views
 """
 
 from django.db import transaction
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -65,7 +66,7 @@ class AccountViewSet(viewsets.ModelViewSet):
         return context
 
     def get_queryset(self):
-        queryset = Account.objects.filter(tenant=self.request.tenant)
+        queryset = Account.objects.filter(tenant=self.request.tenant, legal_company__isnull=True)
         branch = getattr(self.request, 'branch', None)
         if branch:
             queryset = queryset.filter(branch=branch)
@@ -195,7 +196,14 @@ class AccountViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
 
-class JournalEntryViewSet(viewsets.ModelViewSet):
+class LedgerValidationMixin:
+    def handle_exception(self, exc):
+        if isinstance(exc, DjangoValidationError):
+            exc = ValidationError(exc.messages)
+        return super().handle_exception(exc)
+
+
+class JournalEntryViewSet(LedgerValidationMixin, viewsets.ModelViewSet):
     """ViewSet for Journal Entries"""
 
     permission_classes = [HasTenantMembership]
@@ -338,7 +346,7 @@ class AccountBalanceViewSet(viewsets.ReadOnlyModelViewSet):
         return queryset.select_related('account', 'branch')
 
 
-class FiscalPeriodViewSet(viewsets.ModelViewSet):
+class FiscalPeriodViewSet(LedgerValidationMixin, viewsets.ModelViewSet):
     """ViewSet for Fiscal Periods"""
 
     permission_classes = [HasTenantMembership]
@@ -353,7 +361,7 @@ class FiscalPeriodViewSet(viewsets.ModelViewSet):
     ordering = ['-period_start']
 
     def get_queryset(self):
-        queryset = FiscalPeriod.objects.filter(tenant=self.request.tenant)
+        queryset = FiscalPeriod.objects.filter(tenant=self.request.tenant, legal_company__isnull=True)
         branch = getattr(self.request, 'branch', None)
         if branch:
             queryset = queryset.filter(branch=branch)
@@ -393,7 +401,7 @@ class FiscalPeriodViewSet(viewsets.ModelViewSet):
         if membership.role != Membership.Role.OWNER:
             raise PermissionDenied('Only Owner can lock fiscal periods.')
 
-        period.lock()
+        period.lock(request.user)
         serializer = self.get_serializer(period)
         return Response(serializer.data)
 
@@ -406,6 +414,6 @@ class FiscalPeriodViewSet(viewsets.ModelViewSet):
         if membership.role != Membership.Role.OWNER:
             raise PermissionDenied('Only Owner can reopen fiscal periods.')
 
-        period.reopen()
+        period.reopen(request.user)
         serializer = self.get_serializer(period)
         return Response(serializer.data)

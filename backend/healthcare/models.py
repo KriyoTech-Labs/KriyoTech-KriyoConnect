@@ -235,12 +235,25 @@ class HealthcareAutomation(models.Model):
         ("MAINTENANCE_DUE", "Asset maintenance due"),
         ("CALIBRATION_DUE", "Asset calibration due"),
         ("CONTRACT_EXPIRING", "Contract expiring"),
+        ("INVOICE_UNMATCHED", "Invoice unmatched"), ("CLAIM_REJECTED", "Claim rejected"),
+        ("CLAIM_OVERDUE", "Claim overdue"), ("SETTLEMENT_RECEIVED", "Settlement received"),
+        ("STOCK_LOW", "Stock low"), ("BATCH_EXPIRING", "Batch expiring"),
+        ("CREDENTIAL_EXPIRING", "Credential expiring"), ("APPOINTMENT_CREATED", "Appointment created"),
+        ("SYNC_FAILED", "Synchronization failed"), ("ASSET_BREAKDOWN", "Open asset downtime"),
+        ("WORK_ORDER_OVERDUE", "Work order overdue"),
+        ("PRICE_MISMATCH", "Procurement price mismatch"),
     ])
     assignee = models.ForeignKey("accounts.Membership", on_delete=models.PROTECT)
     lookahead_days = models.PositiveSmallIntegerField(default=0)
     due_days = models.PositiveSmallIntegerField(default=3)
     enabled = models.BooleanField(default=True)
     last_run = models.DateTimeField(null=True)
+    notify = models.BooleanField(default=False)
+    escalate_after_days = models.PositiveSmallIntegerField(default=7)
+    escalate_to = models.ForeignKey("accounts.Membership", null=True, blank=True, on_delete=models.PROTECT,
+                                    related_name="healthcare_escalation_rules")
+    minimum_difference = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True)
+    report = models.CharField(max_length=16, blank=True)
 
 
 class HealthcareReviewTask(models.Model):
@@ -255,11 +268,24 @@ class HealthcareReviewTask(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["rule", "occurrence"], name="health_review_task_occurrence")]
+    notified_at = models.DateTimeField(null=True)
+    escalated_at = models.DateTimeField(null=True)
 
 
+from .frontdesk_models import PatientAccount, PatientAccessToken, PatientCheckInPass, PatientMessage, PatientPaymentAttempt, PatientReminderDelivery  # noqa: E402, F401
+from .flow_models import PatientFlowQueue, PatientFlowCounter, PatientFlowTicket, PatientFlowEvent  # noqa: E402, F401
+from .cashless_models import CashlessCase, CashlessRequest, CashlessDocument, CashlessQuery, CashlessFollowup, CashlessEvent  # noqa: E402, F401
+from .discharge_models import DischargePlan, DischargeTask, DischargeCheckin, DischargeEvent  # noqa: E402, F401
 from .claim_models import ClaimActivity, ClaimSettlement, InsuranceClaim, InsurancePolicy, InsuranceProvider  # noqa: E402, F401
+from .hospital_models import (HospitalChartEntry, HospitalRadiologyRoom, HospitalRadiologyOrder, HospitalTheatre,
+    HospitalSurgery, HospitalCareTask, HospitalReferral, HospitalBedTurnover)  # noqa: E402, F401
+from .hospital_extended_models import (HospitalFinanceProfile, HospitalCashShift, HospitalPatientInvoice,
+    HospitalPatientMoney, HospitalPatientProblem, HospitalMedicationPlan, HospitalMedicationAdministration,
+    HospitalObservation, HospitalBloodDonor, HospitalBloodUnit, HospitalBloodIssue, HospitalSterileTray,
+    HospitalSterilization, HospitalSpecialistEpisode, HospitalSpecialistEvent, HospitalAmbulanceDispatch,
+    HospitalMortuaryCase, HospitalWasteBatch, HospitalDietOrder, HospitalPatientIdentityLink, HospitalClinicalDocument)  # noqa: E402, F401
 from .delivery_models import (AssetActivity, AssetPartUsage, HealthcareBudget, ClaimDocument, HealthcareRoleGrant,
     HealthcarePatient, PatientConsent, HealthcarePractitioner, PractitionerAvailability, HealthcareAppointment,
     HealthcareBed, HealthcareEncounter, HealthcareLabTest, HealthcareLabOrder, HealthcarePrescription, HealthcareDuty,
-    HealthcareConnection, HealthcareSyncJob, HealthcareTelemetry)
+    HealthcareConnection, HealthcareSyncJob, HealthcareTelemetry, PatientPrivacyRequest, PatientBillingEvidence)
 

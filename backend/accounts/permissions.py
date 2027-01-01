@@ -21,6 +21,8 @@ class HasTenantMembership(BasePermission):
         if not membership:
             return False
         request.tenant, request.membership = membership.tenant, membership
+        from admin_console.platform_telemetry import activity_context
+        activity_context(request, membership.tenant)
         path = request.path_info
         if membership.role == Membership.Role.DRIVER:
             driver_allowed = path.startswith('/api/v1/fleet/') or path in {
@@ -35,7 +37,8 @@ class HasTenantMembership(BasePermission):
                 '/api/v1/auth/me', '/api/v1/auth/workspaces', '/api/v1/auth/logout',
                 '/api/v1/notifications', '/api/v1/notification-preferences',
             }
-            if not hr_allowed:
+            healthcare_allowed = path.startswith('/api/v1/healthcare/')
+            if not hr_allowed and not healthcare_allowed:
                 raise PermissionDenied('People & HR accounts can only access their People & HR workspace routes.')
             # HR billing is independent from the Connect plan. Identity stays
             # available so an expired HR user can see the product access state.
@@ -79,6 +82,10 @@ class HasTenantMembership(BasePermission):
             or (normalized_path == "/api/v1/vendors" and method in SAFE_METHODS)
             or (normalized_path.startswith("/api/v1/reports/") and method in SAFE_METHODS)
             or (normalized_path == "/api/v1/analytics/overview" and method in SAFE_METHODS)
+            or (normalized_path in {
+                "/api/v1/invoices/reconciliation-status", "/api/v1/invoices/dashboard/invoices",
+                "/api/v1/reconciliation-status", "/api/v1/dashboard/invoices",
+            } and method in SAFE_METHODS)
             or (normalized_path == "/api/v1/search/workspace" and method in SAFE_METHODS)
             or path.startswith("/api/v1/commercial/")
             or invoice_viewset_path
@@ -113,6 +120,8 @@ class HasTenantMembership(BasePermission):
         )
         if denial:
             raise PermissionDenied(denial)
+        from admin_console.platform_subscriptions import enforce_request_budget
+        enforce_request_budget(request, subscription)
         owner = {Membership.Role.OWNER}
         finance = owner | {Membership.Role.FINANCE}
         approvers = finance | {Membership.Role.APPROVER}
@@ -298,6 +307,7 @@ class HasTenantMembership(BasePermission):
                 }
                 feature_key = action_features.get(invoice_action, feature_key)
             if feature_key:
+                activity_context(request, membership.tenant, feature_key)
                 from admin_console.services import entitlements_for
 
                 entitlement = entitlements_for(membership.tenant)['features'].get(feature_key)

@@ -776,6 +776,9 @@ class HREmployee(models.Model):
         ]
         indexes = [models.Index(fields=['tenant', 'status', 'last_name'])]
 
+    def get_full_name(self):
+        return ' '.join(part.strip() for part in [self.first_name, self.middle_name, self.last_name] if part and part.strip())
+
 
 class HRLeaveRequest(models.Model):
     class Status(models.TextChoices):

@@ -27,6 +27,7 @@ import {
   UiText,
 } from "@/components/admin/admin-ui";
 import { apiFetch } from "@/lib/api";
+import { useDialogs } from "@/components/dialogs";
 import {
   Search,
   Plus,
@@ -96,6 +97,7 @@ const actionLabels: Record<string, string> = {
 
 export default function FeatureFlagsPage() {
   const { t } = useLanguage();
+  const { confirm } = useDialogs();
   const [flags, setFlags] = useState<FeatureFlag[]>([]);
   const [features, setFeatures] = useState<Feature[]>([]);
   const [loading, setLoading] = useState(true);
@@ -252,7 +254,11 @@ export default function FeatureFlagsPage() {
   };
 
   const confirmDelete = async (flagId: string) => {
-    if (!confirm("Are you sure you want to delete this feature flag?")) return;
+    if (!(await confirm("Delete this feature flag?", {
+      title: "Delete feature flag",
+      confirmLabel: "Delete",
+      variant: "danger",
+    }))) return;
     setBusy(true);
     try {
       const response = await apiFetch(`/admin/feature-flags/${flagId}`, {

@@ -22,6 +22,8 @@ import {
   ShieldCheck,
   UsersRound,
   UserCheck,
+  Ticket,
+  Webhook,
 } from "lucide-react";
 import {
   Alert,
@@ -56,13 +58,22 @@ import {
 import { SystemHealthAlertBell } from "@/components/admin/system-health-alert-bell";
 import { authStorage } from "@/lib/partner";
 import { iconProducts } from "@/lib/icon-products";
-import { accessToken, apiFetch, refreshToken, signOut } from "@/lib/api";
+import {
+  accessToken,
+  apiFetch,
+  hasBrowserSession,
+  refreshToken,
+  signOut,
+} from "@/lib/api";
 import { DashboardAppBar, MiniDrawer } from "@/mantis/layout/dashboard";
 import { NavItem } from "@/mantis/layout/nav-item";
 import { MainCard } from "@/mantis/components/main-card";
+import { PlatformIdentity } from "@/components/admin/platform-context";
+import { PlatformSearch } from "@/components/admin/platform-search";
+import { adminToolHref, adminTools } from "@/lib/admin-tool-routes";
 import "./admin.css";
 
-const navigation = [
+const legacyNavigation = [
   {
     label: "Overview",
     href: "/admin-console",
@@ -128,6 +139,20 @@ const navigation = [
     description: "Payments, refunds and provider events",
   },
   {
+    label: "Coupons",
+    href: "/admin-console/coupons",
+    icon: Ticket,
+    group: "Billing & revenue",
+    description: "Create and manage platform discount coupons",
+  },
+  {
+    label: "Dunning",
+    href: "/admin-console/dunning",
+    icon: Activity,
+    group: "Billing & revenue",
+    description: "Collection schedules and overdue payment actions",
+  },
+  {
     label: "Settlement sources",
     href: "/admin-console/settlements",
     icon: Activity,
@@ -163,6 +188,27 @@ const navigation = [
     description: "Recorded administrative activity",
   },
   {
+    label: "Feature flags",
+    href: "/admin-console/feature-flags",
+    icon: ListChecks,
+    group: "Governance",
+    description: "Control feature availability and rollout",
+  },
+  {
+    label: "Webhooks",
+    href: "/admin-console/webhooks",
+    icon: Webhook,
+    group: "Governance",
+    description: "Manage provider webhooks and delivery retries",
+  },
+  {
+    label: "Partners",
+    href: "/admin-console/partners",
+    icon: UsersRound,
+    group: "Workspace",
+    description: "Provision and manage partner organizations",
+  },
+  {
     label: "Security",
     href: "/admin-console/security",
     icon: Settings,
@@ -171,7 +217,7 @@ const navigation = [
   },
 ];
 const roleNavigation: Record<string, string[]> = {
-  SUPER_ADMIN: navigation.map((item) => item.label),
+  SUPER_ADMIN: legacyNavigation.map((item) => item.label),
   ADMIN: [
     "Overview",
     "Companies",
@@ -191,12 +237,41 @@ const roleNavigation: Record<string, string[]> = {
     "Subscriptions",
     "Usage",
     "Payments",
+    "Coupons",
+    "Dunning",
     "Settlement sources",
     "Audit log",
   ],
   READ_ONLY: ["Overview", "Companies", "Subscriptions", "Usage", "Audit log"],
 };
-const groups = ["Workspace", "Billing & revenue", "Operations", "Governance"];
+const groups = [
+  "Workspace",
+  "Billing & revenue",
+  "Operations",
+  "Customer support",
+  "Governance",
+];
+const toolNavigation = adminTools.map(
+  ([section, label, capability, group]) => ({
+    label,
+    href: adminToolHref(section),
+    capability,
+    group,
+    description: "",
+    keywords: [],
+    icon:
+      group === "Workspace"
+        ? Building2
+        : group === "Billing & revenue"
+          ? CreditCard
+          : group === "Governance"
+            ? ShieldCheck
+            : group === "Customer support"
+              ? Ticket
+              : Activity,
+  }),
+);
+const navigation = [...legacyNavigation, ...toolNavigation];
 
 export default function AdminLayout({
   children,
@@ -223,7 +298,7 @@ export default function AdminLayout({
   useEffect(() => {
     let active = true;
     setError("");
-    if (!accessToken() && !refreshToken()) {
+    if (!accessToken() && !refreshToken() && !hasBrowserSession()) {
       window.location.assign(
         "/login?next=" +
           encodeURIComponent(window.location.pathname + window.location.search),
@@ -232,7 +307,7 @@ export default function AdminLayout({
         active = false;
       };
     }
-    apiFetch("/admin/auth/me")
+    apiFetch("/admin/auth/me", { cache: "no-store" })
       .then(async (response) => {
         const body = await response.json().catch(() => ({}));
         if (!response.ok)
@@ -242,6 +317,10 @@ export default function AdminLayout({
               (response.status === 403
                 ? "Your account does not have internal administrator access."
                 : "The admin service is unavailable. Please retry."),
+          );
+        if (typeof body.email !== "string" || typeof body.role !== "string")
+          throw new Error(
+            "The administration identity response is incomplete.",
           );
         if (active) setStaff(body);
       })
@@ -276,16 +355,38 @@ export default function AdminLayout({
   const allowed = useMemo(
     () =>
       navigation.filter((item) =>
-        roleNavigation[staff?.role || ""]?.includes(item.label),
+        "capability" in item && typeof item.capability === "string"
+          ? staff?.capabilities?.includes(item.capability)
+          : (item.href === "/admin-console" &&
+              staff?.capabilities?.includes("overview.read")) ||
+            roleNavigation[staff?.role || ""]?.includes(item.label),
       ),
-    [staff?.role],
+    [staff],
   );
   const current =
+    (pathname === adminToolHref("organization")
+      ? toolNavigation.find(
+          (item) => item.href === adminToolHref("organizations"),
+        )
+      : undefined) ||
     navigation.find((item) => item.href === pathname) ||
     navigation.find(
       (item) =>
-        item.href !== "/admin-console" && pathname?.startsWith(item.href),
+        item.href !== "/admin-console" && pathname?.startsWith(`${item.href}/`),
     );
+  const legacyRouteAllowed =
+    (staff?.role === "SUPER_ADMIN" &&
+      [
+        "/admin-console/analytics/revenue",
+        "/admin-console/brand",
+        "/admin-console/companies-dashboard",
+      ].includes(pathname || "")) ||
+    (["SUPER_ADMIN", "ADMIN"].includes(staff?.role || "") &&
+      pathname === "/admin-console/companies-dashboard");
+  const routeAllowed =
+    !pathname?.startsWith("/admin-console") ||
+    Boolean(current && allowed.some((item) => item.href === current.href)) ||
+    legacyRouteAllowed;
   const searchResults = allowed.filter((item) =>
     [
       item.label,
@@ -442,10 +543,7 @@ export default function AdminLayout({
               )}
               <List disablePadding>
                 {items.map((item) => {
-                  const active =
-                    item.href === pathname ||
-                    (item.href !== "/admin-console" &&
-                      Boolean(pathname?.startsWith(item.href)));
+                  const active = current?.href === item.href;
                   const link = (
                     <NavItem
                       component={Link}
@@ -600,269 +698,289 @@ export default function AdminLayout({
         </Stack>
       </Box>
     );
-
   return (
     <AdminIdentityContext.Provider value={staff}>
-      <CssBaseline />
-      <Box
-        className="admin-portal"
-        sx={{
-          minHeight: "100vh",
-          bgcolor: "background.default",
-          color: "text.primary",
+      <PlatformIdentity.Provider
+        value={{
+          email: staff.email,
+          role: staff.role,
+          capabilities: staff.capabilities || [],
         }}
       >
-        <MiniDrawer
-          variant="permanent"
-          expanded={!collapsed}
-          railWidth={collapsed ? "76px" : "244px"}
-          sx={{
-            display: { xs: "none", lg: "block" },
-            width: collapsed ? 76 : 244,
-            flexShrink: 0,
-            "& .MuiDrawer-paper": { width: collapsed ? 76 : 244 },
-          }}
-        >
-          {sidebar(collapsed)}
-        </MiniDrawer>
-        <Drawer
-          open={mobileOpen}
-          onClose={() => setMobileOpen(false)}
-          sx={{
-            display: { xs: "block", lg: "none" },
-            "& .MuiDrawer-paper": { width: "min(280px, 88vw)" },
-          }}
-        >
-          {sidebar(false)}
-        </Drawer>
+        <CssBaseline />
         <Box
+          className="admin-portal"
           sx={{
-            minWidth: 0,
-            ml: { xs: 0, lg: collapsed ? "76px" : "244px" },
-            transition: (theme) =>
-              theme.transitions.create("margin", {
-                duration: theme.transitions.duration.shorter,
-              }),
+            minHeight: "100vh",
+            bgcolor: "background.default",
+            color: "text.primary",
           }}
         >
-          <DashboardAppBar
-            position="sticky"
-            elevation={0}
+          <MiniDrawer
+            variant="permanent"
+            expanded={!collapsed}
+            railWidth={collapsed ? "76px" : "244px"}
             sx={{
-              zIndex: (theme) => theme.zIndex.drawer - 1,
-              minHeight: 64,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 1,
-              px: { xs: 1.5, md: 3 },
+              display: { xs: "none", lg: "block" },
+              width: collapsed ? 76 : 244,
+              flexShrink: 0,
+              "& .MuiDrawer-paper": { width: collapsed ? 76 : 244 },
             }}
           >
-            <Stack
+            {sidebar(collapsed)}
+          </MiniDrawer>
+          <Drawer
+            open={mobileOpen}
+            onClose={() => setMobileOpen(false)}
+            sx={{
+              display: { xs: "block", lg: "none" },
+              "& .MuiDrawer-paper": { width: "min(280px, 88vw)" },
+            }}
+          >
+            {sidebar(false)}
+          </Drawer>
+          <Box
+            sx={{
+              minWidth: 0,
+              ml: { xs: 0, lg: collapsed ? "76px" : "244px" },
+              transition: (theme) =>
+                theme.transitions.create("margin", {
+                  duration: theme.transitions.duration.shorter,
+                }),
+            }}
+          >
+            <DashboardAppBar
+              position="sticky"
+              elevation={0}
               sx={{
-                display: "flex",
+                zIndex: (theme) => theme.zIndex.drawer - 1,
+                minHeight: 64,
                 flexDirection: "row",
                 alignItems: "center",
+                justifyContent: "space-between",
                 gap: 1,
-                minWidth: 0,
+                px: { xs: 1.5, md: 3 },
               }}
             >
-              <IconButton
-                aria-label={
-                  collapsed ? t("Expand sidebar") : t("Collapse sidebar")
-                }
-                onClick={toggleCollapsed}
-                sx={{ display: { xs: "none", lg: "inline-flex" } }}
-              >
-                {collapsed ? (
-                  <PanelLeftOpen size={19} />
-                ) : (
-                  <PanelLeftClose size={19} />
-                )}
-              </IconButton>
-              <IconButton
-                aria-label={t("Open navigation")}
-                onClick={() => setMobileOpen(true)}
-                sx={{ display: { xs: "inline-flex", lg: "none" } }}
-              >
-                <Menu size={20} />
-              </IconButton>
-              <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
-              <Typography
-                component="span"
-                variant="body2"
-                color="text.secondary"
-                noWrap
-                sx={{ display: { xs: "none", sm: "block" } }}
-              >
-                {t("Administration")}
-              </Typography>
-              <ChevronRight size={15} />
-              <Typography
-                component="span"
-                variant="body2"
-                sx={{ fontWeight: 600 }}
-                noWrap
-              >
-                {t(current?.label || "Company details")}
-              </Typography>
-            </Stack>
-            <Stack
-              sx={{
-                display: "flex",
-                flexDirection: "row",
-                alignItems: "center",
-                gap: { xs: 0.5, sm: 1 },
-              }}
-            >
-              <LanguagePicker />
-              {staff.role === "SUPER_ADMIN" && <SystemHealthAlertBell />}
-              <Button
-                variant="outlined"
-                color="inherit"
-                startIcon={<Search size={16} />}
-                onClick={() => setSearchOpen(true)}
+              <Stack
                 sx={{
-                  display: { xs: "none", md: "inline-flex" },
-                  color: "text.secondary",
-                  textTransform: "none",
-                  minWidth: 180,
-                  justifyContent: "flex-start",
+                  display: "flex",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 1,
+                  minWidth: 0,
                 }}
               >
-                {t("Find a page...")}
-                <Box component="kbd" sx={{ ml: "auto", pl: 1, fontSize: 10 }}>
-                  ⌘K
-                </Box>
-              </Button>
-              <IconButton
-                aria-label={t("Search admin pages")}
-                onClick={() => setSearchOpen(true)}
-                sx={{ display: { xs: "inline-flex", md: "none" } }}
+                <IconButton
+                  aria-label={
+                    collapsed ? t("Expand sidebar") : t("Collapse sidebar")
+                  }
+                  onClick={toggleCollapsed}
+                  sx={{ display: { xs: "none", lg: "inline-flex" } }}
+                >
+                  {collapsed ? (
+                    <PanelLeftOpen size={19} />
+                  ) : (
+                    <PanelLeftClose size={19} />
+                  )}
+                </IconButton>
+                <IconButton
+                  aria-label={t("Open navigation")}
+                  onClick={() => setMobileOpen(true)}
+                  sx={{ display: { xs: "inline-flex", lg: "none" } }}
+                >
+                  <Menu size={20} />
+                </IconButton>
+                <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+                <Typography
+                  component="span"
+                  variant="body2"
+                  color="text.secondary"
+                  noWrap
+                  sx={{ display: { xs: "none", sm: "block" } }}
+                >
+                  {t("Administration")}
+                </Typography>
+                <ChevronRight size={15} />
+                <Typography
+                  component="span"
+                  variant="body2"
+                  sx={{ fontWeight: 600 }}
+                  noWrap
+                >
+                  {t(current?.label || "Company details")}
+                </Typography>
+              </Stack>
+              <Stack
+                sx={{
+                  display: "flex",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: { xs: 0.5, sm: 1 },
+                }}
               >
-                <Search size={19} />
-              </IconButton>
-              <Chip
-                size="small"
-                variant="outlined"
-                color="success"
-                icon={<ShieldCheck size={14} />}
-                label={t("Staff access")}
-                sx={{ display: { xs: "none", sm: "inline-flex" } }}
-              />
-              <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
-              <Tooltip title={staff.email}>
-                <Avatar
+                <LanguagePicker />
+                {staff.role === "SUPER_ADMIN" && <SystemHealthAlertBell />}
+                <Button
+                  variant="outlined"
+                  color="inherit"
+                  startIcon={<Search size={16} />}
+                  onClick={() => setSearchOpen(true)}
                   sx={{
-                    width: 32,
-                    height: 32,
-                    bgcolor: "primary.main",
-                    fontSize: 12,
-                    fontWeight: 700,
+                    display: { xs: "none", md: "inline-flex" },
+                    color: "text.secondary",
+                    textTransform: "none",
+                    minWidth: 180,
+                    justifyContent: "flex-start",
                   }}
                 >
-                  {staff.email?.slice(0, 2).toUpperCase() || "KP"}
-                </Avatar>
-              </Tooltip>
-            </Stack>
-          </DashboardAppBar>
-          <Box
-            component="main"
-            className="admin-content"
-            sx={{
-              width: "100%",
-              minWidth: 0,
-              px: { xs: 2, md: 3.5 },
-              py: { xs: 2.5, md: 3.5 },
-            }}
-          >
-            {children}
-          </Box>
-          <Stack
-            component="footer"
-            sx={{
-              display: "flex",
-              flexDirection: "row",
-              justifyContent: "space-between",
-              borderTop: 1,
-              borderColor: "divider",
-              px: { xs: 2, md: 3.5 },
-              py: 1.5,
-              color: "text.secondary",
-            }}
-          >
-            <Typography component="span" variant="caption">
-              <ProductName />
-              {t(" · Administration")}
-            </Typography>
-            <Typography component="span" variant="caption">
-              {t("Access controlled · Actions recorded")}
-            </Typography>
-          </Stack>
-        </Box>
-        <Dialog
-          open={searchOpen}
-          onClose={() => setSearchOpen(false)}
-          fullWidth
-          maxWidth="sm"
-          aria-labelledby="admin-page-search-title"
-        >
-          <DialogTitle id="admin-page-search-title">
-            {t("Find a page")}
-          </DialogTitle>
-          <DialogContent>
-            <TextField
-              autoFocus
-              fullWidth
-              placeholder={t("Search admin pages...")}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setSearchOpen(false);
+                  {t("Find a page...")}
+                  <Box component="kbd" sx={{ ml: "auto", pl: 1, fontSize: 10 }}>
+                    ⌘K
+                  </Box>
+                </Button>
+                <IconButton
+                  aria-label={t("Search admin pages")}
+                  onClick={() => setSearchOpen(true)}
+                  sx={{ display: { xs: "inline-flex", md: "none" } }}
+                >
+                  <Search size={19} />
+                </IconButton>
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  color="success"
+                  icon={<ShieldCheck size={14} />}
+                  label={t("Staff access")}
+                  sx={{ display: { xs: "none", sm: "inline-flex" } }}
+                />
+                <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+                <Tooltip title={staff.email}>
+                  <Avatar
+                    sx={{
+                      width: 32,
+                      height: 32,
+                      bgcolor: "primary.main",
+                      fontSize: 12,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {staff.email?.slice(0, 2).toUpperCase() || "KP"}
+                  </Avatar>
+                </Tooltip>
+              </Stack>
+            </DashboardAppBar>
+            <Box
+              component="main"
+              className="admin-content"
+              sx={{
+                width: "100%",
+                minWidth: 0,
+                px: { xs: 2, md: 3.5 },
+                py: { xs: 2.5, md: 3.5 },
               }}
-            />
-            <List sx={{ mt: 1 }}>
-              {searchResults.map((item) => (
-                <ListItemButton
-                  key={item.href}
-                  component={Link}
-                  href={item.href}
-                  onClick={() => setSearchOpen(false)}
-                  sx={{ borderRadius: 1.5, mb: 0.25 }}
-                >
-                  <ListItemText
-                    primary={
-                      <Typography component="span" variant="body2">
-                        {t(item.label)}
-                      </Typography>
-                    }
-                    secondary={
-                      <Typography
-                        component="span"
-                        variant="caption"
-                        color="text.secondary"
-                      >
-                        {t(item.description)}
-                      </Typography>
-                    }
-                  />
-                  <ChevronRight size={16} />
-                </ListItemButton>
-              ))}
-              {searchResults.length === 0 && (
-                <Typography
-                  component="p"
-                  color="text.secondary"
-                  variant="body2"
-                  sx={{ px: 2, py: 3 }}
-                >
-                  {t("No pages found.")}
-                </Typography>
+            >
+              {routeAllowed ? (
+                children
+              ) : (
+                <Alert severity="warning">
+                  Your staff role does not have access to this administration
+                  page.
+                </Alert>
               )}
-            </List>
-          </DialogContent>
-        </Dialog>
-      </Box>
+            </Box>
+            <Stack
+              component="footer"
+              sx={{
+                display: "flex",
+                flexDirection: "row",
+                justifyContent: "space-between",
+                borderTop: 1,
+                borderColor: "divider",
+                px: { xs: 2, md: 3.5 },
+                py: 1.5,
+                color: "text.secondary",
+              }}
+            >
+              <Typography component="span" variant="caption">
+                <ProductName />
+                {t(" · Administration")}
+              </Typography>
+              <Typography component="span" variant="caption">
+                {t("Access controlled · Actions recorded")}
+              </Typography>
+            </Stack>
+          </Box>
+          <Dialog
+            open={searchOpen}
+            onClose={() => setSearchOpen(false)}
+            fullWidth
+            maxWidth="sm"
+            aria-labelledby="admin-page-search-title"
+          >
+            <DialogTitle id="admin-page-search-title">
+              {t("Find a page")}
+            </DialogTitle>
+            <DialogContent>
+              <TextField
+                autoFocus
+                fullWidth
+                placeholder={t("Search admin pages...")}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setSearchOpen(false);
+                }}
+              />
+              <List sx={{ mt: 1 }}>
+                {searchResults.map((item) => (
+                  <ListItemButton
+                    key={item.href}
+                    component={Link}
+                    href={item.href}
+                    onClick={() => setSearchOpen(false)}
+                    sx={{ borderRadius: 1.5, mb: 0.25 }}
+                  >
+                    <ListItemText
+                      primary={
+                        <Typography component="span" variant="body2">
+                          {t(item.label)}
+                        </Typography>
+                      }
+                      secondary={
+                        <Typography
+                          component="span"
+                          variant="caption"
+                          color="text.secondary"
+                        >
+                          {t(item.description)}
+                        </Typography>
+                      }
+                    />
+                    <ChevronRight size={16} />
+                  </ListItemButton>
+                ))}
+                {searchResults.length === 0 && (
+                  <Typography
+                    component="p"
+                    color="text.secondary"
+                    variant="body2"
+                    sx={{ px: 2, py: 3 }}
+                  >
+                    {t("No pages found.")}
+                  </Typography>
+                )}
+              </List>
+              {staff.capabilities?.includes("overview.read") && (
+                <PlatformSearch
+                  query={searchOpen ? query : ""}
+                  onNavigate={() => setSearchOpen(false)}
+                />
+              )}
+            </DialogContent>
+          </Dialog>
+        </Box>
+      </PlatformIdentity.Provider>
     </AdminIdentityContext.Provider>
   );
 }

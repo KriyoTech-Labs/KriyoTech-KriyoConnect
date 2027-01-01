@@ -11,6 +11,7 @@ from .views import (
     RecordReconcile,
     RecordSend,
     RecordUnlock,
+    Records,
     SyncRuns,
 )
 

@@ -1,0 +1,269 @@
+{
+  "collected": 50,
+  "exit_code": 1,
+  "database": "isolated PostgreSQL",
+  "test_database": "test_erp_reporting_b6c6df3d7f6a",
+  "migrations": false,
+  "results": [
+    {
+      "nodeid": "procurement/tests.py::test_purchase_order_branch_scoping_and_isolation",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "views.py:1463",
+      "failure_type": "NameError"
+    },
+    {
+      "nodeid": "procurement/tests.py::test_purchase_order_detail_and_print_view",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "views.py:1463",
+      "failure_type": "NameError"
+    },
+    {
+      "nodeid": "procurement/tests.py::test_grn_inherits_purchase_order_branch",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "views.py:1463",
+      "failure_type": "NameError"
+    },
+    {
+      "nodeid": "procurement/tests.py::test_grn_branch_scoping_and_isolation",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "views.py:2230",
+      "failure_type": "NameError"
+    },
+    {
+      "nodeid": "procurement/tests.py::test_grn_detail_and_print_view",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "views.py:2230",
+      "failure_type": "NameError"
+    },
+    {
+      "nodeid": "invoices/test_reconciliation_scope.py::test_health_detail_enforces_branch_tenant_and_vendor_ownership",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_reconciliation_scope.py::test_summary_and_dashboard_share_exact_tolerance_and_scope",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_reconciliation_scope.py::test_health_summary_preserves_large_decimal_evidence",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_reconciliation_scope.py::test_health_payload_is_bounded_but_summary_counts_all_rows",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_extraction_reliability.py::test_transient_failure_stays_queued_for_automatic_retry",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_extraction_reliability.py::test_retry_budget_ends_in_actionable_failure",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_extraction_reliability.py::test_duplicate_delivery_does_not_call_provider_twice",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_extraction_reliability.py::test_processing_job_is_not_claimed_twice",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_extraction_reliability.py::test_stalled_job_released_and_late_worker_cannot_overwrite",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_extraction_reliability.py::test_old_queued_job_does_not_override_new_extraction",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "invoices/test_extraction_reliability.py::test_permanent_error_does_not_retry_or_expose_provider_details",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_post_recomputes_stale_totals_and_audits_once",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_invalid_journal_never_posts[empty]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_invalid_journal_never_posts[unbalanced]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_invalid_journal_never_posts[inactive_account]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_invalid_journal_never_posts[foreign_line]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_invalid_journal_never_posts[foreign_account]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_post_and_close_roll_back_when_side_effects_fail",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_close_blocks_posting_reopen_invalidates_snapshots_and_lock_is_final",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_company_period_takes_precedence_and_other_branches_do_not_block",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_reversal_uses_current_period_and_retains_original_amounts",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_reversal_cannot_enter_closed_period_and_requires_reason",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_finance_role_and_branch_checks_are_enforced_in_service",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_posted_headers_lines_and_closed_period_bounds_cannot_be_edited",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_reconstructed_instance_cannot_overwrite_or_delete_posted_records",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_serializer_cannot_post_or_change_period_status_and_creates_numbered_draft",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_reversal_rolls_back_original_and_new_journal_on_audit_failure",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_company_close_snapshots_branch_and_shared_accounts",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_reporting.py::test_reversal_preserves_original_history_and_nets_at_reversal_date",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_reporting.py::test_profit_loss_preserves_contra_signs[REVENUE-credit-40.17]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_reporting.py::test_profit_loss_preserves_contra_signs[REVENUE-debit--40.17]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_reporting.py::test_profit_loss_preserves_contra_signs[EXPENSE-debit-40.17]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_reporting.py::test_profit_loss_preserves_contra_signs[EXPENSE-credit--40.17]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_reporting.py::test_profit_loss_preserves_contra_signs[COGS-debit-40.17]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_reporting.py::test_profit_loss_preserves_contra_signs[COGS-credit--40.17]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_reporting.py::test_balance_sheet_preserves_contra_signs[ASSET-credit-total_assets]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_reporting.py::test_balance_sheet_preserves_contra_signs[LIABILITY-debit-total_liabilities]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_reporting.py::test_balance_sheet_preserves_contra_signs[EQUITY-debit-total_equity]",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_reporting.py::test_undated_opening_balance_is_not_applied_to_arbitrary_history",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_reporting.py::test_reports_exclude_drafts_voids_other_tenants_and_branches",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_reporting.py::test_balanced_sale_and_its_reversal_balance_both_statements",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_concurrent_line_edit_and_post_cannot_commit_an_unbalanced_posting",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_concurrent_post_requests_post_once",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_concurrent_close_and_post_produce_a_consistent_snapshot",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "ledger/test_posting.py::test_concurrent_numbering_and_reversal_are_unique",
+      "phase": "call",
+      "outcome": "passed"
+    }
+  ]
+}

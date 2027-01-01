@@ -33,9 +33,9 @@ def scoped(model, request):
         branch__tenant=request.tenant, branch__active=True), request), request)
 
 
-def audit(request, row, action):
+def audit(request, row, action, metadata=None):
     AuditLog.objects.create(tenant=request.tenant, branch=row.branch, actor=request.user,
-        action="healthcare." + action, object_type=row._meta.model_name, object_id=str(row.pk))
+        action="healthcare." + action, object_type=row._meta.model_name, object_id=str(row.pk), metadata=metadata or {})
 
 
 class Payables(AdvancedAPI):
@@ -133,7 +133,9 @@ class AssetParts(AdvancedAPI):
         movement = get_object_or_404(StockMovement.objects.select_for_update(),
             pk=serializers.UUIDField().run_validation(request.data.get("stock_movement")), tenant=request.tenant,
             branch=work.asset.branch, status="POSTED", movement_type="ISSUE", client__isnull=True)
-        if AssetPartUsage.objects.filter(stock_movement=movement).exists():
+        from .hospital_extended_models import HospitalBloodIssue, HospitalDietOrder
+        if (AssetPartUsage.objects.filter(stock_movement=movement).exists() or HospitalBloodIssue.objects.filter(stock_movement=movement).exists()
+            or HospitalDietOrder.objects.filter(stock_movement=movement).exists()):
             raise ValidationError("This ERP stock issue is already attributed to maintenance.")
         row = AssetPartUsage.objects.create(branch=work.asset.branch, department=work.asset.department,
             work_order=work, stock_movement=movement, created_by=request.user)
@@ -169,8 +171,8 @@ class BudgetInput(serializers.ModelSerializer):
 class Budgets(AdvancedAPI):
     def get(self, request):
         def row(budget):
-            actual = tagged_invoices(request).filter(branch=budget.branch, healthcare_tag__department=budget.department,
-                invoice_date__range=(budget.starts_on, budget.ends_on)).exclude(status="REJECTED").exclude(payment_status="CANCELLED").aggregate(total=Sum("invoice_total"))["total"] or Decimal(0)
+            from .advanced_reporting import budget_actual
+            actual = budget_actual(request, budget)
             return {"id": budget.pk, "department": budget.department, "starts_on": budget.starts_on, "ends_on": budget.ends_on,
                 "amount": money(budget.amount), "actual": money(actual), "variance": money(budget.amount-actual),
                 "approved": bool(budget.approved_by_id), "version": budget.version, "reference": budget.reference}

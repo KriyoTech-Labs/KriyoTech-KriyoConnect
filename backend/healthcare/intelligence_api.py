@@ -39,7 +39,7 @@ class Intelligence(HealthcareAPI):
                   for row in movements.values("stock_item__code").annotate(total=Sum("quantity"), n=Count("pk")).order_by("stock_item__code")[:200]]
         invoices = tagged_invoices(request).filter(invoice_date__range=(start, today)).exclude(status="REJECTED")
         values = sorted(invoices.values_list("invoice_total", flat=True)[:2000])
-        median = values[len(values)//2] if values else Decimal(0)
+        median = ((values[len(values)//2] + values[(len(values)-1)//2]) / 2) if values else Decimal(0)
         anomalies = [{"id": row.pk, "invoice": row.invoice_number, "amount": money(row.invoice_total),
             "reason": f"Invoice total exceeds three times the median invoice ({money(median)}) in the selected window; review context before action."}
             for row in invoices.filter(invoice_total__gt=median*3).order_by("-invoice_total")[:100]] if len(values) >= 5 and median > 0 else []
@@ -49,7 +49,22 @@ class Intelligence(HealthcareAPI):
         maintenance = [{"asset": row.pk, "name": row.name, "next_maintenance": row.next_maintenance,
                         "next_calibration": row.next_calibration, "advice": "Follow the recorded manufacturer maintenance and calibration schedule."}
                        for row in assets_for(request).filter(status="ACTIVE").order_by("next_maintenance")[:200]]
-        return Response({"as_of": today, "days": days, "horizon": horizon, "demand": demand,
+        from .administration_api import clinical_rows, DESK
+        from .delivery_models import HealthcareAppointment
+        no_shows = []
+        if request.tenant.settings.get("healthcare_modules", {}).get("operations"):
+            observations = clinical_rows(HealthcareAppointment, request, DESK).filter(ends_at__lt=timezone.now(),
+                starts_at__date__gte=start, status__in=["COMPLETED", "NO_SHOW"]).values("department", "status").annotate(total=Count("pk"))
+            counts = {}
+            for row in observations:
+                group = counts.setdefault(row["department"], {"COMPLETED": 0, "NO_SHOW": 0})
+                group[row["status"]] += row["total"]
+            for department, group in counts.items():
+                total = group["COMPLETED"] + group["NO_SHOW"]
+                no_shows.append({"department": department, "observations": total, "no_shows": group["NO_SHOW"],
+                    "historical_no_show_fraction": str((Decimal(group["NO_SHOW"])/total).quantize(Decimal("0.001"))),
+                    "method": "Historical fraction among completed and explicitly marked no-show appointments. Not an individual patient prediction."})
+        return Response({"as_of": today, "days": days, "horizon": horizon, "demand": demand, "appointment_patterns": no_shows,
             "invoice_anomalies": anomalies, "rejected_claims": rejection, "maintenance": maintenance,
             "limitations": "Descriptive rule-based advice. No trained-model confidence, clinical predictions, automatic purchasing or autonomous maintenance."},
             headers={"Cache-Control": "private, no-store"})
@@ -80,6 +95,9 @@ class Telemetry(HealthcareAPI):
         asset = get_object_or_404(assets_for(request).select_for_update(of=("self",)), pk=data.pop("asset"), telemetry_enabled=True)
         if data["metric"] not in {"running_hours", "cycle_count", "ambient_temperature", "power_kwh"} or data["measured_at"] > timezone.now():
             raise ValidationError("Use a supported non-clinical equipment metric with an actual measurement time.")
+        units = {"running_hours": {"h", "hours"}, "cycle_count": {"cycles"}, "ambient_temperature": {"C", "°C"}, "power_kwh": {"kWh"}}
+        if data["unit"] not in units[data["metric"]] or (data["metric"] != "ambient_temperature" and data["value"] < 0):
+            raise ValidationError("Use the supported engineering unit and a nonnegative counter value.")
         existing = HealthcareTelemetry.objects.filter(asset=asset, source_reference=data["source_reference"]).first()
         if existing:
             if any(getattr(existing, key) != value for key, value in data.items()):

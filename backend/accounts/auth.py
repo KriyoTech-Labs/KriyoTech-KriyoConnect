@@ -25,7 +25,7 @@ class UnifiedLoginSerializer(TokenObtainPairSerializer):
             raise
         staff = AdminStaff.objects.filter(user=self.user, is_active=True).first()
         if staff:
-            data = login_for_staff(staff)
+            data = login_for_staff(staff, self.context.get('request'))
         elif needs_workspace_mfa(self.user):
             data = password_challenge(
                 self.user, browser=self.context["view"].browser, remember=self.context["request"].data.get("remember") is True,

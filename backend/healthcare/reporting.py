@@ -38,15 +38,53 @@ REPORTS = {
     "procurement": ("Purchasing by department", PROCUREMENT_READ),
     "suppliers": ("Supplier reconciliation and spend", PROCUREMENT_READ),
     "inventory": ("Inventory planning", INVENTORY_READ),
+    "claims": ("Insurance rejection and outstanding claims", REVENUE_READ),
+    "settlements": ("Insurer receipt reconciliation", REVENUE_READ),
+    "assets": ("Equipment maintenance and expenditure", REVENUE_READ | {"STORE"}),
+    "downtime": ("Equipment downtime and utilization", REVENUE_READ | {"STORE"}),
+    "budgets": ("Budget versus supplier expenditure", REVENUE_READ),
+    "cost-centers": ("Department financial contribution", REVENUE_READ),
+    "cashflow": ("Recorded financial inflows and outflows", REVENUE_READ),
+    "ledger-finance": ("Posted ledger department contribution", REVENUE_READ),
+    "appointments": ("Appointment utilization", REVENUE_READ | {"HR", "EMPLOYEE", "STORE"}),
+    "lab-operations": ("Laboratory order operations", REVENUE_READ | {"HR", "EMPLOYEE", "STORE"}),
+    "workforce": ("Healthcare duty allocation", REVENUE_READ | {"HR", "EMPLOYEE"}),
+    "hospital-radiology": ("Radiology workflow activity", REVENUE_READ | {"HR", "EMPLOYEE", "STORE"}),
+    "hospital-theatres": ("Operating theatre activity", REVENUE_READ | {"HR", "EMPLOYEE", "STORE"}),
+    "hospital-care": ("Assigned hospital care activity", REVENUE_READ | {"HR", "EMPLOYEE", "STORE"}),
+    "hospital-beds": ("Bed cleaning and release activity", REVENUE_READ | {"HR", "EMPLOYEE", "STORE"}),
+    "hospital-chart": ("Clinical chart signing activity", REVENUE_READ | {"HR", "EMPLOYEE", "STORE"}),
 }
+HOSPITAL_REPORTS = {"hospital-radiology": "radiology-orders", "hospital-theatres": "surgeries", "hospital-care": "care-tasks",
+                    "hospital-beds": "bed-turnovers", "hospital-chart": "chart-entries"}
+HOSPITAL_REPORTS.update({"hospital-invoices": "patient-invoices", "hospital-transactions": "patient-money", "hospital-cash": "cash-shifts",
+    "hospital-medication": "medication-administrations", "hospital-blood": "blood-issues", "hospital-cssd": "sterilization-cycles",
+    "hospital-specialists": "specialist-episodes", "hospital-ambulance": "ambulance-dispatches", "hospital-mortuary": "mortuary-cases",
+    "hospital-diet": "diet-orders", "hospital-waste": "waste-batches"})
+for key in HOSPITAL_REPORTS:
+    REPORTS.setdefault(key, (key.replace("hospital-", "Hospital ").replace("-", " ").title(), REVENUE_READ | {"HR", "EMPLOYEE", "STORE"}))
 REPORT_LIMIT = 2000
-SCHEDULE_WRITERS = {"OWNER", "FINANCE", "PURCHASE", "STORE"}
+SCHEDULE_WRITERS = {"OWNER", "FINANCE", "PURCHASE", "STORE", "HR", "EMPLOYEE"}
 
 
 def can_report(request, access, report):
     role = request.membership.role
     if role not in REPORTS[report][1]:
         return False
+    if report in HOSPITAL_REPORTS:
+        from .delivery_models import HealthcareRoleGrant
+        from .hospital_workflows import SPECS
+        return bool(request.tenant.settings.get("healthcare_modules", {}).get("operations") and HealthcareRoleGrant.objects.filter(
+            membership=request.membership, branch__in=visible_branches(request), role__in=SPECS[HOSPITAL_REPORTS[report]][2]).exists())
+    if report in {"claims", "settlements"}:
+        return access["features"].get("healthcare_claims", {}).get("enabled", False)
+    if report in {"appointments", "lab-operations", "workforce"}:
+        from .delivery_models import HealthcareRoleGrant
+        roles = {"LAB", "PRACTITIONER"} if report == "lab-operations" else {"ADMINISTRATOR", "RECEPTION", "PRACTITIONER", "NURSE"}
+        return bool(request.tenant.settings.get("healthcare_modules", {}).get("operations") and HealthcareRoleGrant.objects.filter(
+            membership=request.membership, branch__in=visible_branches(request), role__in=roles).exists())
+    if report in {"assets", "downtime", "budgets", "cost-centers", "cashflow", "ledger-finance"}:
+        return bool(request.tenant.settings.get("healthcare_modules", {}).get("advanced"))
     if report == "inventory":
         return department_scope(request) is None
     if report in {"procurement", "suppliers"}:
@@ -56,6 +94,18 @@ def can_report(request, access, report):
 
 
 def raw_report(request, report, limit):
+    if report in HOSPITAL_REPORTS:
+        from .hospital_workflows import SPECS, restrict_rows
+        from .administration_api import clinical_rows
+        from .advanced_reporting import date_filter
+        resource = HOSPITAL_REPORTS[report]
+        model, _, readers, _ = SPECS[resource]
+        records = date_filter(restrict_rows(clinical_rows(model, request, readers), request, resource), request, "created_at__date")
+        rows = records.values("branch__code", "department", "status").annotate(total=Count("pk")).order_by("branch__code", "department", "status")[:limit]
+        return ["Branch", "Department", "Status", "Records"], [[row["branch__code"], row["department"], row["status"], row["total"]] for row in rows]
+    if report in {"claims", "settlements", "assets", "downtime", "budgets", "cost-centers", "cashflow", "ledger-finance", "appointments", "lab-operations", "workforce"}:
+        from .advanced_reporting import extended_report
+        return extended_report(request, report, limit)
     if report == "revenue":
         rows = events_for(request).values("branch__code", "department").annotate(
             n=Count("pk"), billed_total=Sum("billed"), received=Sum("collected"),
@@ -112,7 +162,9 @@ def report_data(request, report):
     headers, rows = raw_report(request, report, REPORT_LIMIT + 1)
     currency = request.tenant.settings.get("healthcare_currency", "INR")
     monetary = {"Billed", "Collected", "Receivables", "Difference", "Recovered", "Invoiced",
-                "Paid invoice value", "Unpaid invoice value"}
+                "Paid invoice value", "Unpaid invoice value", "Expected", "Received", "Outstanding", "Amount", "Payer deduction",
+                "Expenditure", "Budget", "Supplier expenditure", "Variance", "Contribution before other costs",
+                "Allocated collections", "Recorded supplier payments", "Recorded net movement", "Posted revenue", "Posted costs", "Posted contribution"}
     headers = [f"{column} ({currency})" if column in monetary else column for column in headers]
     return {"title": REPORTS[report][0], "columns": headers, "rows": rows[:REPORT_LIMIT],
             "truncated": len(rows) > REPORT_LIMIT}
@@ -137,7 +189,7 @@ def export_report(data, report, output):
             return Paragraph(escape(str(text)), styles["BodyText"])
 
         document = SimpleDocTemplate(stream, pagesize=landscape(A4), title=data["title"])
-        content = [Paragraph(data["title"], styles["Title"]), Spacer(1, 12)]
+        content = [Paragraph(escape(str(data["title"])), styles["Title"]), Spacer(1, 12)]
         if data["rows"]:
             table = Table([[wrap(col) for col in data["columns"]], *[[wrap(value) for value in row] for row in data["rows"]]],
                           colWidths=[document.width / len(data["columns"])] * len(data["columns"]), repeatRows=1)
@@ -155,7 +207,7 @@ def export_report(data, report, output):
 
 
 class Reports(HealthcareAPI):
-    readers = REVENUE_READ | PROCUREMENT_READ | INVENTORY_READ
+    readers = REVENUE_READ | PROCUREMENT_READ | INVENTORY_READ | {"HR", "EMPLOYEE"}
 
     def get(self, request):
         if "report" not in request.query_params:
@@ -191,7 +243,10 @@ def scope_stamp(request):
     pairs = [[str(branch), code] for branch, code in scope.grants.filter(branch__in=branches).order_by(
         "branch_id", "department",
     ).values_list("branch_id", "department")] if scope else None
-    return [request.membership.role, sorted(str(branch) for branch in branches.values_list("pk", flat=True)), pairs]
+    from .delivery_models import HealthcareRoleGrant
+    clinical = [[str(branch), department, role] for branch, department, role in HealthcareRoleGrant.objects.filter(
+        membership=request.membership, branch__in=branches).order_by("branch_id", "department", "role").values_list("branch_id", "department", "role")]
+    return [request.membership.role, sorted(str(branch) for branch in branches.values_list("pk", flat=True)), pairs, clinical]
 
 
 class ScheduleInput(serializers.Serializer):

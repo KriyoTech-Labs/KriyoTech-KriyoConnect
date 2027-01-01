@@ -26,6 +26,7 @@ import {
   UiText,
 } from "@/components/admin/admin-ui";
 import { apiFetch } from "@/lib/api";
+import { useDialogs } from "@/components/dialogs";
 import {
   Search,
   Plus,
@@ -124,6 +125,7 @@ const stepLabels: Record<string, { label: string; color: string }> = {
 };
 
 export default function DunningPage() {
+  const { confirm } = useDialogs();
   const { t } = useLanguage();
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
@@ -200,6 +202,7 @@ export default function DunningPage() {
   }, [load, loadStats, loadSchedule]);
 
   const runDunning = async () => {
+    if (busy) return;
     setBusy(true);
     setMessage("");
     try {
@@ -223,6 +226,7 @@ export default function DunningPage() {
   };
 
   const retryPayment = async (paymentId: string) => {
+    if (busy) return;
     setBusy(true);
     setMessage("");
     try {
@@ -241,7 +245,12 @@ export default function DunningPage() {
   };
 
   const suspendWorkspace = async (tenantId: string) => {
-    if (!confirm("Are you sure you want to suspend this workspace?")) return;
+    if (busy) return;
+    if (!(await confirm("Suspend this workspace? Its access will be restricted.", {
+      title: "Suspend workspace",
+      confirmLabel: "Suspend",
+      variant: "danger",
+    }))) return;
     setBusy(true);
     setMessage("");
     try {
@@ -753,6 +762,7 @@ export default function DunningPage() {
                 </UiButton>
                 <UiButton
                   onClick={() => suspendWorkspace(detailPayment.tenant_id)}
+                  disabled={busy}
                   className="bg-rose-600 hover:bg-rose-700 text-white"
                 >
                   <Shield size={14} className="mr-1" /> {t("Suspend Workspace")}

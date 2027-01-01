@@ -1,0 +1,478 @@
+{
+  "collected": 93,
+  "exit_code": 1,
+  "database": "isolated PostgreSQL",
+  "test_database": "test_erp_reporting_7cadb2da1723",
+  "migrations": false,
+  "results": [
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_kriyohr_source_tiers_are_super_admin_configurable",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_kriyohr_checkout_uses_selected_source_plan_and_snapshots_it",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_hr_api_requires_hr_entitlement_then_enforces_role_and_tenant",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_hr_trial_enables_modules_independently_of_connect_plan",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_hr_entitlement_and_payment_do_not_change_connect_subscription",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_trial_cannot_replace_active_paid_product_subscription",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_employee_leave_is_tenant_scoped_audited_and_manager_approved",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_comp_off_requests_are_tenant_scoped_audited_and_do_not_change_leave_balances",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_hr_loan_applications_are_private_and_approval_does_not_disburse_or_change_payroll",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_attendance_self_service_is_tenant_scoped_and_audited",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_hr_shifts_and_assignments_are_workspace_scoped_and_role_checked",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_attendance_correction_requires_manager_review_and_audits_without_reason",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_timesheet_draft_submission_and_manager_approval_are_workspace_scoped",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_overtime_request_checks_attendance_owner_and_manager_approval",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_hr_dashboard_returns_only_tenant_aggregate_counts",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_recruitment_workflow_is_private_and_tenant_scoped",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_job_offers_are_workspace_scoped_audited_and_isolated_from_employee_payroll",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_resume_text_parser_is_workspace_gated_transient_and_audited_without_content",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_hr_form_templates_are_tenant_scoped_and_only_hr_can_create",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_hr_assets_are_tenant_scoped_and_assignments_are_private_and_audited",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_tax_declarations_are_private_reviewed_and_proof_upload_fails_closed",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_reimbursement_claims_are_private_approved_without_payment_and_audited",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_reimbursement_receipts_are_scanned_private_and_visible_only_to_claimant_manager_and_hr",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_training_courses_and_enrollments_are_tenant_scoped_and_role_checked",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_performance_reviews_are_sensitive_tenant_scoped_and_hr_managed",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_announcements_are_workspace_private_and_hr_published",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_helpdesk_tickets_are_private_to_employee_and_managed_by_hr",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_grievances_are_reporter_private_and_investigation_notes_are_hr_only",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_goals_and_kpis_are_tenant_scoped_and_score_uses_active_weighted_kpis",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_certifications_are_workspace_private_and_verification_does_not_reveal_employee_identity",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_surveys_are_single_submission_and_results_are_aggregate_only",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "test_kriyohr_product.py:1542",
+      "failure_type": "KeyError"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_employee_documents_are_private_tenant_scoped_and_self_service",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_holiday_calendar_is_workspace_scoped_and_hr_managed",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_gate_passes_are_self_scoped_and_hr_decisions_are_audited",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_hr_salary_revisions_are_self_scoped_and_isolated_from_driver_payroll",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_salary_components_are_workspace_scoped_and_self_visible",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_payroll_draft_snapshots_full_month_amounts_and_employee_self_access",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_onboarding_plan_is_tenant_scoped_and_cannot_complete_open_tasks",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "admin_console/test_kriyohr_product.py::test_offboarding_clearance_and_access_are_scoped",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractModelTests::test_contract_creation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractModelTests::test_contract_status_choices",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractModelTests::test_contract_type_relationship",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractModelTests::test_contract_with_all_fields",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractTypeModelTests::test_contract_type_creation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractTypeModelTests::test_contract_type_unique_code",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractStatusModelTests::test_status_is_text_choices",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractDocumentModelTests::test_document_creation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractDocumentModelTests::test_document_version_unique_together",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractClauseModelTests::test_clause_category_choices",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractClauseModelTests::test_clause_creation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractRiskModelTests::test_risk_creation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractRiskModelTests::test_risk_review_status_transition",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractRiskModelTests::test_risk_severity_choices",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractObligationModelTests::test_obligation_creation_one_time",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractObligationModelTests::test_obligation_creation_recurring",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractObligationModelTests::test_obligation_due_date_proximity",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractObligationModelTests::test_obligation_frequency_choices",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractSLAModelTests::test_sla_creation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractSLAModelTests::test_sla_metrics_choices",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractSLAModelTests::test_sla_primary_flag",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractRenewalModelTests::test_renewal_creation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_models.py::ContractRenewalModelTests::test_renewal_status_workflow",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractViewAPITests::test_assistant_query_empty",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractViewAPITests::test_assistant_query_endpoint",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractViewAPITests::test_contract_comparison_endpoint",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractViewAPITests::test_create_contract",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractViewAPITests::test_create_contract_missing_required",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractViewAPITests::test_delete_contract",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractViewAPITests::test_financial_metrics_endpoint",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractViewAPITests::test_invoice_integration_endpoint",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractViewAPITests::test_list_contracts",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractViewAPITests::test_list_contracts_with_counterparty_filter",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractViewAPITests::test_list_contracts_with_search_query",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractViewAPITests::test_list_contracts_with_status_filter",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractViewAPITests::test_partial_update_contract",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractViewAPITests::test_payment_schedule_endpoint",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractViewAPITests::test_retrieve_contract",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractViewAPITests::test_retrieve_contract_404",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractViewAPITests::test_risk_summary_endpoint",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractViewAPITests::test_update_contract",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractSerializerTests::test_contract_list_serializer",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractSerializerTests::test_contract_serializer_invalid_data",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractSerializerTests::test_contract_serializer_valid_data",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractFinancialIntegrationTests::test_duplicate_risk_detection",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractFinancialIntegrationTests::test_financial_metrics_computation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractModelRelationshipTests::test_contract_has_many_clauses",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractModelRelationshipTests::test_contract_has_many_documents",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractModelRelationshipTests::test_contract_has_many_obligations",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractModelRelationshipTests::test_contract_has_many_renewals",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractModelRelationshipTests::test_contract_has_many_risks",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_views.py::ContractModelRelationshipTests::test_contract_has_many_slas",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_workflow.py::FullContractLifecycleTest::test_complete_contract_lifecycle_with_analysis",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "case.py:918",
+      "failure_type": "AssertionError"
+    },
+    {
+      "nodeid": "tests/unit/contracts/test_workflow.py::FullContractLifecycleTest::test_contract_lifecycle_minimal",
+      "phase": "call",
+      "outcome": "passed"
+    }
+  ]
+}

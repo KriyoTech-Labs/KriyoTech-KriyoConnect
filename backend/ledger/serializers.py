@@ -3,6 +3,8 @@ General Ledger Serializers
 """
 
 from decimal import Decimal
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import Q
 
 from rest_framework import serializers
 
@@ -118,20 +120,23 @@ class JournalEntryLineSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class ScopedPostingAccountField(serializers.PrimaryKeyRelatedField):
+    def get_queryset(self):
+        # Nested serializers receive their root context after construction.
+        tenant = self.context.get('tenant')
+        if tenant is None:
+            return Account.objects.none()
+        queryset = Account.objects.filter(tenant=tenant, is_active=True, allow_manual_entry=True)
+        branch = self.context.get('branch')
+        if branch:
+            queryset = queryset.filter(Q(branch=branch) | Q(branch__isnull=True))
+        return queryset
+
+
 class JournalEntryLineCreateSerializer(JournalEntryLineSerializer):
     """Serializer for creating journal entry lines"""
 
-    account = serializers.PrimaryKeyRelatedField(queryset=Account.objects.none())
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        tenant = self.context.get('tenant')
-        branch = self.context.get('branch')
-        if tenant:
-            queryset = Account.objects.filter(tenant=tenant, is_active=True, allow_manual_entry=True)
-            if branch:
-                queryset = queryset.filter(branch=branch)
-            self.fields['account'].queryset = queryset
+    account = ScopedPostingAccountField(queryset=Account.objects.none())
 
 
 class JournalEntrySerializer(serializers.ModelSerializer):
@@ -173,6 +178,10 @@ class JournalEntrySerializer(serializers.ModelSerializer):
         read_only_fields = [
             'id',
             'entry_number',
+            'status',
+            'period',
+            'fiscal_year',
+            'reversal_reason',
             'total_debit',
             'total_credit',
             'created_at',
@@ -189,33 +198,20 @@ class JournalEntrySerializer(serializers.ModelSerializer):
         return obj.is_balanced()
 
     def create(self, validated_data):
+        from .services import create_journal_entry
+
         lines_data = validated_data.pop('lines', [])
-        validated_data['tenant'] = self.context['tenant']
-        if 'branch' in self.context:
-            validated_data['branch'] = self.context['branch']
-        validated_data['created_by'] = self.context['request'].user
-        validated_data['period'] = validated_data['date'].strftime('%Y-%m')
-        validated_data['fiscal_year'] = validated_data['date'].year
-
-        # Calculate totals from lines
-        total_debit = Decimal('0')
-        total_credit = Decimal('0')
-        for line in lines_data:
-            total_debit += Decimal(str(line.get('debit', 0)))
-            total_credit += Decimal(str(line.get('credit', 0)))
-
-        if total_debit != total_credit:
-            raise serializers.ValidationError('Journal entry must be balanced: total debits must equal total credits.')
-
-        validated_data['total_debit'] = total_debit
-        validated_data['total_credit'] = total_credit
-
-        entry = JournalEntry.objects.create(**validated_data)
-
-        for i, line_data in enumerate(lines_data, 1):
-            JournalEntryLine.objects.create(tenant=entry.tenant, journal_entry=entry, line_number=i, **line_data)
-
-        return entry
+        try:
+            return create_journal_entry(
+                tenant=self.context['tenant'],
+                branch=validated_data.get('branch', self.context.get('branch')),
+                date=validated_data['date'], description=validated_data['description'],
+                reference=validated_data.get('reference', ''), lines=lines_data,
+                source=validated_data.get('source', JournalEntry.Source.MANUAL),
+                created_by=self.context['request'].user,
+            )
+        except (ValueError, DjangoValidationError) as error:
+            raise serializers.ValidationError(str(error)) from error
 
 
 class JournalEntryPostSerializer(serializers.Serializer):
@@ -279,7 +275,7 @@ class FiscalPeriodSerializer(serializers.ModelSerializer):
             'created_at',
             'updated_at',
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at', 'closed_by', 'closed_at']
+        read_only_fields = ['id', 'created_at', 'updated_at', 'closed_by', 'closed_at', 'status']
 
 
 class TrialBalanceSerializer(serializers.Serializer):

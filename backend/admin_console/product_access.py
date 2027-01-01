@@ -24,13 +24,13 @@ def plan_product_settings(plan_ids):
     return settings
 
 
-def companies_product_access(tenant_plans):
+def companies_product_access(tenant_plans, *, definitions=None):
     plans = plan_product_settings({plan_id for plan_id in tenant_plans.values() if plan_id is not None})
     companies = defaultdict(dict)
     for tenant_id, product, enabled in CompanyProductAccess.objects.filter(tenant_id__in=tenant_plans).values_list("tenant_id", "product", "enabled"):
         companies[tenant_id][product] = enabled
     result = {
-        tenant_id: resolve_product_access(plans[plan_id], companies[tenant_id])
+        tenant_id: resolve_product_access((definitions or {}).get(tenant_id, {}).get('products', plans[plan_id]), companies[tenant_id])
         for tenant_id, plan_id in tenant_plans.items()
     }
     from .models import KriyoProductSubscription
@@ -47,8 +47,8 @@ def companies_product_access(tenant_plans):
     return result
 
 
-def company_product_access(tenant_id, plan_id):
-    return companies_product_access({tenant_id: plan_id})[tenant_id]
+def company_product_access(tenant_id, plan_id, *, definition=None):
+    return companies_product_access({tenant_id: plan_id}, definitions={tenant_id: definition} if definition else None)[tenant_id]
 
 
 PRODUCT_API_RULES = (
@@ -104,7 +104,9 @@ def enforce_product_access(request, path, read_only):
     for pattern, reads, writes in PRODUCT_API_RULES:
         if pattern.fullmatch(path):
             subscription = request.subscription
-            access = company_product_access(request.tenant.pk, subscription.plan_id if subscription else None)
+            from .platform_subscriptions import subscription_definition
+            access = company_product_access(request.tenant.pk, subscription.plan_id if subscription else None,
+                                            definition=subscription_definition(subscription) if subscription else None)
             request.kriyo_product_access = access
             # Fuel expense entry is an operational workflow. Only its settings update changes budgets.
             required = reads if read_only else writes if path != "/fleet/fuel" or request.method == "PUT" else set()

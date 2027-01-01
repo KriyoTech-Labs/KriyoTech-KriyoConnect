@@ -40,7 +40,11 @@ def require_shared_access(request):
 
 
 def lock_department_scope(request):
-    Membership.objects.select_for_update().get(pk=request.membership.pk)
+    current = Membership.objects.select_for_update().select_related("user").get(pk=request.membership.pk)
+    if (not current.is_active or not current.user.is_active or current.tenant_id != request.tenant.pk
+        or current.role != request.membership.role or current.branch_scope_enabled != request.membership.branch_scope_enabled):
+        raise PermissionDenied("Your workspace access changed. Refresh before making changes.")
+    request.membership = current
     if hasattr(request, "healthcare_department_scope"):
         del request.healthcare_department_scope
 

@@ -148,6 +148,8 @@ MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'config.middleware.WhiteLabelDomainMiddleware',
     'config.middleware.RequestLoggingMiddleware',
+    'admin_console.platform_telemetry.PlatformActivityMiddleware',
+    'admin_console.platform_middleware.PlatformMaintenanceMiddleware',
     'config.middleware.RateLimitHeadersMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -238,6 +240,12 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_ROOT = BASE_DIR / 'media'
 MEDIA_URL = 'media/'
 CONTRACTS_PRIVATE_ROOT = os.getenv('CONTRACTS_PRIVATE_ROOT', str(BASE_DIR / 'private_contracts_documents'))
+CLAIMS_PRIVATE_ROOT = os.getenv('CLAIMS_PRIVATE_ROOT', str(BASE_DIR / 'private_claims_documents'))
+CLINICAL_PRIVATE_ROOT = os.getenv('CLINICAL_PRIVATE_ROOT', str(BASE_DIR / 'private_clinical_documents'))
+PRODUCT_PAYMENTS_PRIVATE_ROOT = os.getenv('PRODUCT_PAYMENTS_PRIVATE_ROOT', str(BASE_DIR / 'private_product_payments_documents'))
+HEALTHCARE_SFTP_HOSTS = [value.strip() for value in os.getenv('HEALTHCARE_SFTP_HOSTS', '').split(',') if value.strip()]
+HEALTHCARE_SFTP_KNOWN_HOSTS = os.getenv('HEALTHCARE_SFTP_KNOWN_HOSTS', '')
+HEALTHCARE_SFTP_PATH_PREFIXES = [value.strip() for value in os.getenv('HEALTHCARE_SFTP_PATH_PREFIXES', '/exports/healthcare/').split(',') if value.strip()]
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Storage Configuration
@@ -256,6 +264,10 @@ STORAGE_QUERYSTRING_AUTH = os.getenv('STORAGE_QUERYSTRING_AUTH', '1') == '1'
 STORAGE_QUERYSTRING_EXPIRE = int(os.getenv('STORAGE_QUERYSTRING_EXPIRE', '3600'))
 STORAGE_FILE_OVERWRITE = os.getenv('STORAGE_FILE_OVERWRITE', '0') == '1'
 STORAGE_MAX_MEMORY_SIZE = int(os.getenv('STORAGE_MAX_MEMORY_SIZE', '10485760'))
+PLATFORM_TENANT_ARCHIVE_MAX_BYTES = int(os.getenv('PLATFORM_TENANT_ARCHIVE_MAX_BYTES', str(20 * 1024 ** 3)))
+TENANT_ARCHIVES_PRIVATE_ROOT = Path(os.getenv('TENANT_ARCHIVES_PRIVATE_ROOT', str(BASE_DIR / 'private_tenant_archives_documents')))
+TENANT_ARCHIVE_RESTORE_PRIVATE_ROOT = Path(os.getenv(
+    'TENANT_ARCHIVE_RESTORE_PRIVATE_ROOT', str(BASE_DIR / 'private_tenant_archive_restore_documents')))
 
 if STORAGE_BACKEND == 's3':
     if not all([STORAGE_BUCKET_NAME, STORAGE_ACCESS_KEY, STORAGE_SECRET_KEY]):
@@ -311,6 +323,7 @@ REST_FRAMEWORK = {
         "pod_upload": "60/hour",
         "razorpay_webhook": os.getenv("API_THROTTLE_RAZORPAY_WEBHOOK_RATE", "1000/hour"),
         "whatsapp_webhook": os.getenv("API_THROTTLE_WHATSAPP_WEBHOOK_RATE", "1000/hour"),
+        "gps_webhook": os.getenv("API_THROTTLE_GPS_WEBHOOK_RATE", "5000/hour"),
         "email_ingestion_webhook": os.getenv("API_THROTTLE_EMAIL_INGESTION_WEBHOOK_RATE", "500/hour"),
     },
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
@@ -352,6 +365,23 @@ CELERY_BROKER_URL = os.getenv('REDIS_URL', 'redis://localhost:6379/0')
 CELERY_RESULT_BACKEND = CELERY_BROKER_URL
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_BEAT_SCHEDULE = {
+    'platform-activity-retention': {'task': 'admin_console.platform_telemetry.expire_platform_activity', 'schedule': 86400.0},
+    'platform-export-retention': {'task': 'admin_console.data_management.purge_expired_platform_exports', 'schedule': 300.0},
+    'platform-archive-retention': {'task': 'admin_console.tenant_archive.purge_expired_tenant_archives', 'schedule': 600.0},
+    'platform-zip-restore-retention': {'task': 'admin_console.archive_restore.purge_expired_archive_restore', 'schedule': 600.0},
+    'organization-retention-review': {'task': 'admin_console.organization_governance.review_offboarding_retention', 'schedule': 3600.0},
+    'subscription-cancellations': {'task': 'admin_console.subscription_transitions.apply_due_subscription_cancellations', 'schedule': 60.0},
+    'integration-counter-retention': {'task': 'admin_console.integration_registry.expire_integration_counters', 'schedule': 86400.0},
+    'support-attachment-retention': {'task': 'admin_console.support_attachments.purge_expired_support_attachments', 'schedule': 3600.0},
+    'subscription-lifecycle-notifications': {'task': 'admin_console.lifecycle_notifications.deliver_lifecycle_notifications', 'schedule': 300.0},
+    'platform-announcement-delivery': {'task': 'admin_console.platform_notifications.deliver_due_announcements', 'schedule': 60.0},
+    'platform-support-sla-escalation': {'task': 'admin_console.support_center.escalate_support_tickets', 'schedule': 60.0},
+    "healthcare-cashless-followups": {"task": "healthcare.cashless_support.send_cashless_followups", "schedule": 300.0},
+    "healthcare-discharge-followups": {"task": "healthcare.discharge_tasks.send_discharge_reminders", "schedule": 300.0},
+    "healthcare-patient-reminders": {"task": "healthcare.frontdesk_tasks.send_patient_reminders", "schedule": 300.0},
+    "healthcare-administrative-reminders": {"task": "healthcare.tasks.send_administrative_reminders", "schedule": 300.0},
+    "healthcare-hospital-work-reminders": {"task": "healthcare.tasks.send_hospital_work_reminders", "schedule": 300.0},
+    "healthcare-source-synchronization": {"task": "healthcare.tasks.synchronize_sources", "schedule": 300.0},
     "healthcare-review-automation": {"task": "healthcare.tasks.evaluate_automations", "schedule": 300.0},
     "healthcare-report-schedules": {"task": "healthcare.tasks.generate_due_reports", "schedule": 300.0},
     "billing-webhook-recovery": {"task": "admin_console.tasks.maintain_billing_webhooks", "schedule": 60.0},
@@ -551,3 +581,8 @@ KRIYOPAY_CORE_DOMAINS = [
     '127.0.0.1:3000',
 ]
 CUSTOM_DOMAIN_TARGET = 'app.kriyopay.com'
+PLATFORM_RDS_INSTANCE_IDENTIFIER = os.getenv('PLATFORM_RDS_INSTANCE_IDENTIFIER', '')
+PLATFORM_PROMETHEUS_URL = os.getenv('PLATFORM_PROMETHEUS_URL', '')
+PLATFORM_PROMETHEUS_TOKEN = os.getenv('PLATFORM_PROMETHEUS_TOKEN', '')
+PLATFORM_ACTIVITY_ENABLED = os.getenv('PLATFORM_ACTIVITY_ENABLED', '0') == '1'
+PLATFORM_ACTIVITY_RETENTION_DAYS = max(31, min(3650, int(os.getenv('PLATFORM_ACTIVITY_RETENTION_DAYS', '90'))))

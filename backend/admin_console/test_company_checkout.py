@@ -142,7 +142,8 @@ class CompanyCheckoutTests(APITestCase):
         self.assertEqual(self.client.post(self.url, {}, format='json').status_code, 403)
         self.staff.delete()
         Membership.objects.create(tenant=self.tenant, user=self.user, role='OWNER')
-        self.assertEqual(self.client.post(self.url, {}, format='json').status_code, 403)
+        self.assertEqual(self.client.post(self.url, {}, format='json').status_code, 401)
+        self.assertFalse(Payment.objects.exists())
 
     def test_gateway_failure_keeps_company_and_creates_no_payment(self):
         with patch('admin_console.company_checkout.razorpay_request', side_effect=GatewayError()):

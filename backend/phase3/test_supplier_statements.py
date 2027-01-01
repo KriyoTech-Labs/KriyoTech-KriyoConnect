@@ -44,7 +44,7 @@ def test_csv_matches_notes_and_payments_tracks_corrections_and_exports(supplier_
     ctx = supplier_statement_client
     today = ctx['today']
     invoice = Invoice.objects.create(tenant=ctx['tenant'], vendor=ctx['vendor'], invoice_number='INV-001',
-        supplier_name=ctx['vendor'].name, invoice_date=today, invoice_total=Decimal('118.00'))
+        supplier_name=ctx['vendor'].name, invoice_date=today, taxable_total=Decimal('118.00'), invoice_total=Decimal('118.00'))
     payment = Payment.objects.create(tenant=ctx['tenant'], vendor=ctx['vendor'], amount=Decimal('50.00'),
         paid_at=today, reference_number='PAY-050')
     note = CreditDebitNote.objects.create(tenant=ctx['tenant'], kind=CreditDebitNote.Kind.CREDIT, invoice=invoice,
@@ -88,7 +88,7 @@ def test_csv_matches_notes_and_payments_tracks_corrections_and_exports(supplier_
 
     # A reference hit exposes amount differences for review but cannot be accepted as an exact match.
     near = Invoice.objects.create(tenant=ctx['tenant'], vendor=ctx['vendor'], invoice_number='INV-NEAR',
-        supplier_name=ctx['vendor'].name, invoice_date=today, invoice_total=Decimal('120.00'))
+        supplier_name=ctx['vendor'].name, invoice_date=today, taxable_total=Decimal('120.00'), invoice_total=Decimal('120.00'))
     near_line = lines['INV-001']
     near_suggestions = ctx['client'].get(f'{URL}?candidates_for={near_line["id"]}').data['candidates']
     assert any(item['target_id'] == str(near.id) and item['exact_amount'] is False for item in near_suggestions)

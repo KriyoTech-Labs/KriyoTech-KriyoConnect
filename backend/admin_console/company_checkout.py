@@ -13,10 +13,8 @@ from .billing import (
     GatewayError,
     GatewayUnavailable,
     activate_paid_subscription,
-    gateway_configured,
-    razorpay_request,
-    verify_checkout_signature,
 )
+from .payment_providers import gateway_configured, razorpay_request, verify_checkout_signature
 from .models import AdminAuditLog, AdminStaff, Payment, Subscription
 from .permissions import IsAdminStaff
 
@@ -66,7 +64,12 @@ class CompanyCheckout(APIView):
         if not gateway_configured():
             return Response({'error': 'Configure Razorpay API credentials before collecting payment.'}, status=503)
         plan = subscription.plan
-        amount = cycle_price(plan, subscription.billing_cycle)
+        from .platform_subscriptions import subscription_definition
+        definition = subscription_definition(subscription)
+        amount = (definition.get({'MONTHLY': 'monthly_price', 'QUARTERLY': 'quarterly_price',
+                  'SEMI_ANNUAL': 'semi_annual_price', 'ANNUAL': 'annual_price'}[subscription.billing_cycle])
+                  if definition else cycle_price(plan, subscription.billing_cycle))
+        currency = definition['currency'] if definition else plan.currency
         if not plan.is_active or not amount or amount <= 0:
             return Response({'error': 'This plan and billing cycle need a positive configured price.'}, status=400)
         # A tenant lock serializes repeated clicks. Reuse the order even if its price
@@ -90,7 +93,7 @@ class CompanyCheckout(APIView):
                     '/orders',
                     {
                         'amount': amount,
-                        'currency': plan.currency,
+                        'currency': currency,
                         'receipt': f'KP{secrets.token_hex(18)}',
                         'notes': {
                             'tenant_id': str(tenant.id),
@@ -106,7 +109,7 @@ class CompanyCheckout(APIView):
                 return Response(
                     {'error': 'Could not open Razorpay checkout. Company is saved; retry payment.'}, status=502
                 )
-            if order.get('amount') != amount or order.get('currency') != plan.currency or not order.get('id'):
+            if order.get('amount') != amount or order.get('currency') != currency or not order.get('id'):
                 return Response({'error': 'Razorpay returned an invalid order. Payment was not recorded.'}, status=502)
             payment = Payment.objects.create(
                 tenant=tenant,
@@ -115,7 +118,7 @@ class CompanyCheckout(APIView):
                 billing_cycle=subscription.billing_cycle,
                 razorpay_order_id=order['id'],
                 amount=amount,
-                currency=plan.currency,
+                currency=currency,
                 payment_method='RAZORPAY',
             )
             AdminAuditLog.objects.create(

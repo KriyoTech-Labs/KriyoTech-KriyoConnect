@@ -149,7 +149,7 @@ class HREmployeeAssetDetail(APIView):
     def patch(self, request, asset_id):
         if not getattr(request, 'hr_leave_admin', False):
             return Response({'error': 'HR manager permission is required.'}, status=403)
-        record = get_object_or_404(HREmployeeAsset.objects.select_for_update().select_related('employee'), tenant=request.tenant, pk=asset_id)
+        record = get_object_or_404(HREmployeeAsset.objects.select_for_update(of=('self',)).select_related('employee'), tenant=request.tenant, pk=asset_id)
         previous_employee_id = record.employee_id
         serializer = HREmployeeAssetUpdateSerializer(record, data=request.data, partial=True, context={'tenant': request.tenant})
         serializer.is_valid(raise_exception=True)
@@ -205,7 +205,7 @@ class HRTaxDeclarationDetail(APIView):
 
     @transaction.atomic
     def put(self, request, declaration_id):
-        record = get_object_or_404(HRTaxDeclaration.objects.select_for_update().select_related('employee'), tenant=request.tenant, pk=declaration_id)
+        record = get_object_or_404(HRTaxDeclaration.objects.select_for_update(of=('self',)).select_related('employee'), tenant=request.tenant, pk=declaration_id)
         if not request.hr_employee or record.employee_id != request.hr_employee.pk:
             return Response({'error': 'Only the employee who owns this declaration can edit it.'}, status=403)
         if record.status not in {HRTaxDeclaration.Status.DRAFT, HRTaxDeclaration.Status.REJECTED}:
@@ -222,7 +222,7 @@ class HRTaxDeclarationSubmit(APIView):
 
     @transaction.atomic
     def post(self, request, declaration_id):
-        record = get_object_or_404(HRTaxDeclaration.objects.select_for_update().select_related('employee'), tenant=request.tenant, pk=declaration_id)
+        record = get_object_or_404(HRTaxDeclaration.objects.select_for_update(of=('self',)).select_related('employee'), tenant=request.tenant, pk=declaration_id)
         if not request.hr_employee or record.employee_id != request.hr_employee.pk:
             return Response({'error': 'Only the employee who owns this declaration can submit it.'}, status=403)
         if record.status != HRTaxDeclaration.Status.DRAFT:
@@ -241,7 +241,7 @@ class HRTaxDeclarationReview(APIView):
     def post(self, request, declaration_id):
         if not getattr(request, 'hr_leave_admin', False):
             return Response({'error': 'HR manager permission is required.'}, status=403)
-        record = get_object_or_404(HRTaxDeclaration.objects.select_for_update().select_related('employee'), tenant=request.tenant, pk=declaration_id)
+        record = get_object_or_404(HRTaxDeclaration.objects.select_for_update(of=('self',)).select_related('employee'), tenant=request.tenant, pk=declaration_id)
         if record.employee.user_id == request.user.pk:
             return Response({'error': 'Another HR reviewer must review your declaration.'}, status=403)
         if record.status != HRTaxDeclaration.Status.SUBMITTED:
@@ -269,7 +269,7 @@ class HRTaxDeclarationProof(APIView):
 
     @transaction.atomic
     def post(self, request, declaration_id):
-        record = get_object_or_404(HRTaxDeclaration.objects.select_for_update().select_related('employee'), tenant=request.tenant, pk=declaration_id)
+        record = get_object_or_404(HRTaxDeclaration.objects.select_for_update(of=('self',)).select_related('employee'), tenant=request.tenant, pk=declaration_id)
         if not request.hr_employee or record.employee_id != request.hr_employee.pk:
             return Response({'error': 'Only the employee who owns this declaration can upload proof.'}, status=403)
         if record.status not in {HRTaxDeclaration.Status.DRAFT, HRTaxDeclaration.Status.REJECTED}:
@@ -357,7 +357,7 @@ class HRTrainingEnrollmentDetail(APIView):
     def patch(self, request, enrollment_id):
         if not getattr(request, 'hr_leave_admin', False):
             return Response({'error': 'HR manager permission is required to update training status.'}, status=403)
-        record = get_object_or_404(HREmployeeTraining.objects.select_for_update().select_related('employee', 'course'), tenant=request.tenant, pk=enrollment_id)
+        record = get_object_or_404(HREmployeeTraining.objects.select_for_update(of=('self',)).select_related('employee', 'course'), tenant=request.tenant, pk=enrollment_id)
         serializer = HRTrainingEnrollmentUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         status_value = serializer.validated_data['status']
@@ -408,7 +408,7 @@ class HRPerformanceAppraisalDetail(APIView):
     def patch(self, request, appraisal_id):
         if not getattr(request, 'hr_leave_admin', False):
             return Response({'error': 'HR manager permission is required to update performance reviews.'}, status=403)
-        record = get_object_or_404(HRPerformanceAppraisal.objects.select_for_update().select_related('employee', 'reviewer'), tenant=request.tenant, pk=appraisal_id)
+        record = get_object_or_404(HRPerformanceAppraisal.objects.select_for_update(of=('self',)).select_related('employee', 'reviewer'), tenant=request.tenant, pk=appraisal_id)
         serializer = HRPerformanceAppraisalSerializer(record, data=request.data, partial=True, context={'tenant': request.tenant})
         serializer.is_valid(raise_exception=True)
         record = serializer.save()
@@ -489,7 +489,7 @@ class HRHelpdeskTicketDetail(APIView):
     def patch(self, request, ticket_id):
         if not getattr(request, 'hr_leave_admin', False):
             return Response({'error': 'HR manager permission is required to update helpdesk tickets.'}, status=403)
-        record = get_object_or_404(HRHelpdeskTicket.objects.select_for_update().select_related('employee', 'assigned_to'), tenant=request.tenant, pk=ticket_id)
+        record = get_object_or_404(HRHelpdeskTicket.objects.select_for_update(of=('self',)).select_related('employee', 'assigned_to'), tenant=request.tenant, pk=ticket_id)
         serializer = HRHelpdeskTicketUpdateSerializer(record, data=request.data, partial=True, context={'tenant': request.tenant})
         serializer.is_valid(raise_exception=True)
         record = serializer.save()
@@ -533,7 +533,7 @@ class HREmployeeGrievanceDetail(APIView):
     def patch(self, request, grievance_id):
         if not getattr(request, 'hr_leave_admin', False):
             return Response({'error': 'HR manager permission is required to investigate grievances.'}, status=403)
-        record = get_object_or_404(HREmployeeGrievance.objects.select_for_update().select_related('employee', 'against_employee', 'investigator'), tenant=request.tenant, pk=grievance_id)
+        record = get_object_or_404(HREmployeeGrievance.objects.select_for_update(of=('self',)).select_related('employee', 'against_employee', 'investigator'), tenant=request.tenant, pk=grievance_id)
         serializer = HREmployeeGrievanceUpdateSerializer(record, data=request.data, partial=True, context={'tenant': request.tenant})
         serializer.is_valid(raise_exception=True)
         record = serializer.save()
@@ -583,7 +583,7 @@ class HRGoalDetail(APIView):
     def patch(self, request, goal_id):
         if not getattr(request, 'hr_leave_admin', False):
             return Response({'error': 'HR manager permission is required to update goals.'}, status=403)
-        record = get_object_or_404(HRGoal.objects.select_for_update().select_related('employee', 'appraisal'), tenant=request.tenant, pk=goal_id)
+        record = get_object_or_404(HRGoal.objects.select_for_update(of=('self',)).select_related('employee', 'appraisal'), tenant=request.tenant, pk=goal_id)
         serializer = HRGoalSerializer(record, data=request.data, partial=True, context={'tenant': request.tenant})
         serializer.is_valid(raise_exception=True)
         record = serializer.save()
@@ -629,7 +629,7 @@ class HRKPIDetail(APIView):
     def patch(self, request, kpi_id):
         if not getattr(request, 'hr_leave_admin', False):
             return Response({'error': 'HR manager permission is required to update KPIs.'}, status=403)
-        record = get_object_or_404(HRKPI.objects.select_for_update().select_related('employee', 'goal'), tenant=request.tenant, pk=kpi_id)
+        record = get_object_or_404(HRKPI.objects.select_for_update(of=('self',)).select_related('employee', 'goal'), tenant=request.tenant, pk=kpi_id)
         serializer = HRKPISerializer(record, data=request.data, partial=True, context={'tenant': request.tenant})
         serializer.is_valid(raise_exception=True)
         record = serializer.save()
@@ -713,7 +713,7 @@ class HRCertificationDetail(APIView):
     def patch(self, request, certification_id):
         if not getattr(request, 'hr_leave_admin', False):
             return Response({'error': 'HR manager permission is required to update certifications.'}, status=403)
-        record = get_object_or_404(HRCertification.objects.select_for_update().select_related('employee'), tenant=request.tenant, pk=certification_id)
+        record = get_object_or_404(HRCertification.objects.select_for_update(of=('self',)).select_related('employee'), tenant=request.tenant, pk=certification_id)
         serializer = HRCertificationSerializer(record, data=request.data, partial=True, context={'tenant': request.tenant})
         serializer.is_valid(raise_exception=True)
         record = serializer.save()
@@ -931,7 +931,7 @@ class HRJobPostingDetail(APIView):
 
     @transaction.atomic
     def patch(self, request, job_id):
-        record = get_object_or_404(HRJobPosting.objects.select_for_update().select_related('department'), tenant=request.tenant, pk=job_id)
+        record = get_object_or_404(HRJobPosting.objects.select_for_update(of=('self',)).select_related('department'), tenant=request.tenant, pk=job_id)
         serializer = HRJobPostingSerializer(record, data=request.data, partial=True, context={'tenant': request.tenant})
         serializer.is_valid(raise_exception=True)
         record = serializer.save()
@@ -1043,7 +1043,7 @@ class HRJobOfferDetail(APIView):
 
     @transaction.atomic
     def patch(self, request, offer_id):
-        record = get_object_or_404(HRJobOffer.objects.select_for_update().select_related('application__candidate', 'application__job'), tenant=request.tenant, pk=offer_id)
+        record = get_object_or_404(HRJobOffer.objects.select_for_update(of=('self',)).select_related('application__candidate', 'application__job'), tenant=request.tenant, pk=offer_id)
         serializer = HRJobOfferUpdateSerializer(record, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         changed_fields = tuple(serializer.validated_data.keys())
@@ -1076,7 +1076,7 @@ class HRInterviewDetail(APIView):
 
     @transaction.atomic
     def patch(self, request, interview_id):
-        record = get_object_or_404(HRInterview.objects.select_for_update().select_related('application__job', 'application__candidate'), tenant=request.tenant, pk=interview_id)
+        record = get_object_or_404(HRInterview.objects.select_for_update(of=('self',)).select_related('application__job', 'application__candidate'), tenant=request.tenant, pk=interview_id)
         serializer = HRInterviewUpdateSerializer(record, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         record = serializer.save()
@@ -1128,7 +1128,7 @@ class HROvertimeRequestDecision(APIView):
             return Response({'error': 'Action must be APPROVE or REJECT.'}, status=400)
         target = get_object_or_404(HROvertimeRequest.objects.only('employee_id'), tenant=request.tenant, pk=overtime_id)
         get_object_or_404(HREmployee.objects.select_for_update(), tenant=request.tenant, pk=target.employee_id)
-        record = get_object_or_404(HROvertimeRequest.objects.select_for_update().select_related(
+        record = get_object_or_404(HROvertimeRequest.objects.select_for_update(of=('self',)).select_related(
             'employee', 'employee__manager', 'employee__manager__user'
         ), tenant=request.tenant, pk=overtime_id)
         if record.status != HROvertimeRequest.Status.PENDING:
@@ -1229,7 +1229,7 @@ class HRTimesheetDecision(APIView):
             return Response({'error': 'Action must be APPROVE or REJECT.'}, status=400)
         target = get_object_or_404(HRTimesheet.objects.only('employee_id'), tenant=request.tenant, pk=timesheet_id)
         get_object_or_404(HREmployee.objects.select_for_update(), tenant=request.tenant, pk=target.employee_id)
-        record = get_object_or_404(HRTimesheet.objects.select_for_update().select_related('employee', 'employee__manager', 'employee__manager__user'), tenant=request.tenant, pk=timesheet_id)
+        record = get_object_or_404(HRTimesheet.objects.select_for_update(of=('self',)).select_related('employee', 'employee__manager', 'employee__manager__user'), tenant=request.tenant, pk=timesheet_id)
         if record.status != HRTimesheet.Status.SUBMITTED:
             return Response({'error': 'Only submitted timesheets can be decided.'}, status=409)
         is_manager = bool(record.employee.manager_id and record.employee.manager.user_id == request.user.pk)
@@ -1428,7 +1428,7 @@ class HRAttendanceCorrectionDecision(APIView):
         action = request.data.get('action')
         if action not in {'APPROVE', 'REJECT'}:
             return Response({'error': 'Action must be APPROVE or REJECT.'}, status=400)
-        record = get_object_or_404(HRAttendanceCorrection.objects.select_for_update().select_related(
+        record = get_object_or_404(HRAttendanceCorrection.objects.select_for_update(of=('self',)).select_related(
             'employee', 'employee__manager', 'employee__manager__user'
         ), tenant=request.tenant, pk=correction_id)
         if record.status != HRAttendanceCorrection.Status.PENDING:
@@ -1527,7 +1527,7 @@ class HRReimbursementClaimDecision(APIView):
             HRReimbursementClaim.objects.only('employee_id'), tenant=request.tenant, pk=claim_id,
         )
         get_object_or_404(HREmployee.objects.select_for_update(), tenant=request.tenant, pk=target.employee_id)
-        record = get_object_or_404(HRReimbursementClaim.objects.select_for_update().select_related(
+        record = get_object_or_404(HRReimbursementClaim.objects.select_for_update(of=('self',)).select_related(
             'employee', 'employee__manager', 'employee__manager__user',
         ), tenant=request.tenant, pk=claim_id)
         if record.status != HRReimbursementClaim.Status.PENDING:
@@ -1552,7 +1552,7 @@ class HRReimbursementReceiptCollection(APIView):
     def _claim(self, request, claim_id, *, lock=False):
         rows = HRReimbursementClaim.objects.filter(tenant=request.tenant)
         if lock:
-            rows = rows.select_for_update()
+            rows = rows.select_for_update(of=('self',))
         if not getattr(request, 'hr_leave_admin', False):
             rows = rows.filter(Q(employee=request.hr_employee) | Q(employee__manager=request.hr_employee))
         return get_object_or_404(rows.select_related('employee', 'employee__manager', 'employee__manager__user'), pk=claim_id)
@@ -2017,7 +2017,7 @@ class HREmployeeSalaryComponentDetail(APIView):
     def patch(self, request, assignment_id):
         if not getattr(request, 'hr_leave_admin', False):
             return Response({'error': 'HR or workspace owner permission required.'}, status=403)
-        record = get_object_or_404(HREmployeeSalaryComponent.objects.select_for_update().select_related('employee', 'component'),
+        record = get_object_or_404(HREmployeeSalaryComponent.objects.select_for_update(of=('self',)).select_related('employee', 'component'),
             tenant=request.tenant, pk=assignment_id)
         serializer = HREmployeeSalaryComponentUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -2107,7 +2107,7 @@ class HRPayrollRunCollection(APIView):
                 if employee.joining_date and employee.joining_date > end:
                     continue
                 return Response({'error': 'An eligible employee has no salary revision covering any day in this month; no draft was created.'}, status=409)
-            assignments = list(HREmployeeSalaryComponent.objects.select_for_update().select_related('component').filter(
+            assignments = list(HREmployeeSalaryComponent.objects.select_for_update(of=('self',)).select_related('component').filter(
                 tenant=request.tenant, employee=employee, effective_from__lte=end,
             ).filter(Q(effective_to__isnull=True) | Q(effective_to__gte=start)).order_by('component__name', 'effective_from'))
             component_totals = {key: Decimal('0.00') for key in ('EARNING', 'DEDUCTION', 'TAX')}
@@ -2275,7 +2275,7 @@ class HROnboardingPlanDetail(APIView):
     def patch(self, request, plan_id):
         if not getattr(request, 'hr_leave_admin', False):
             return Response({'error': 'HR or workspace owner permission required.'}, status=403)
-        record = get_object_or_404(HROnboardingPlan.objects.select_for_update().select_related('employee', 'owner'), tenant=request.tenant, pk=plan_id)
+        record = get_object_or_404(HROnboardingPlan.objects.select_for_update(of=('self',)).select_related('employee', 'owner'), tenant=request.tenant, pk=plan_id)
         serializer = HROnboardingPlanWriteSerializer(record, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         values = dict(serializer.validated_data)
@@ -2439,7 +2439,7 @@ class HRLeaveRequestDecision(APIView):
         action = request.data.get('action')
         if action not in {'APPROVE', 'REJECT'}:
             return Response({'error': 'Action must be APPROVE or REJECT.'}, status=400)
-        record = get_object_or_404(HRLeaveRequest.objects.select_for_update().select_related(
+        record = get_object_or_404(HRLeaveRequest.objects.select_for_update(of=('self',)).select_related(
             'employee', 'employee__manager', 'employee__manager__user', 'employee__user', 'leave_type'
         ), tenant=request.tenant, pk=request_id)
         if record.status != HRLeaveRequest.Status.PENDING:
@@ -2476,7 +2476,7 @@ class HRLeaveRequestCancel(APIView):
 
     @transaction.atomic
     def post(self, request, request_id):
-        record = get_object_or_404(HRLeaveRequest.objects.select_for_update().select_related('employee', 'leave_type'), tenant=request.tenant, pk=request_id)
+        record = get_object_or_404(HRLeaveRequest.objects.select_for_update(of=('self',)).select_related('employee', 'leave_type'), tenant=request.tenant, pk=request_id)
         if not request.hr_employee or record.employee_id != request.hr_employee.pk:
             return Response({'error': 'You can cancel only your own leave request.'}, status=403)
         if record.status != HRLeaveRequest.Status.PENDING:
@@ -2541,7 +2541,7 @@ class HRCompOffRequestDecision(APIView):
         action = request.data.get('action')
         if action not in {'APPROVE', 'REJECT'}:
             return Response({'error': 'Action must be APPROVE or REJECT.'}, status=400)
-        record = get_object_or_404(HRCompOffRequest.objects.select_for_update().select_related(
+        record = get_object_or_404(HRCompOffRequest.objects.select_for_update(of=('self',)).select_related(
             'employee', 'employee__manager', 'employee__manager__user', 'employee__user',
         ), tenant=request.tenant, pk=request_id)
         if record.status != HRCompOffRequest.Status.PENDING:
@@ -2615,7 +2615,7 @@ class HRLoanApplicationDecision(APIView):
         action = request.data.get('action')
         if action not in {'APPROVE', 'REJECT'}:
             return Response({'error': 'Action must be APPROVE or REJECT.'}, status=400)
-        record = get_object_or_404(HRLoanApplication.objects.select_for_update().select_related('employee'),
+        record = get_object_or_404(HRLoanApplication.objects.select_for_update(of=('self',)).select_related('employee'),
             tenant=request.tenant, pk=loan_id)
         if record.status != HRLoanApplication.Status.PENDING:
             return Response({'error': 'Only pending loan applications can be decided.'}, status=409)
@@ -2634,7 +2634,7 @@ class HRLoanApplicationCancel(APIView):
 
     @transaction.atomic
     def post(self, request, loan_id):
-        record = get_object_or_404(HRLoanApplication.objects.select_for_update().select_related('employee'),
+        record = get_object_or_404(HRLoanApplication.objects.select_for_update(of=('self',)).select_related('employee'),
             tenant=request.tenant, pk=loan_id)
         if not request.hr_employee or record.employee_id != request.hr_employee.pk:
             return Response({'error': 'You can cancel only your own application.'}, status=403)
@@ -2734,7 +2734,7 @@ class HREmployeeDetail(APIView):
     def patch(self, request, employee_id):
         if request.membership.role not in {Membership.Role.OWNER, Membership.Role.HR}:
             return Response({'error': 'HR or workspace owner permission required.'}, status=403)
-        employee = get_object_or_404(HREmployee.objects.select_for_update().select_related('department_ref', 'designation_ref'), tenant=request.tenant, pk=employee_id)
+        employee = get_object_or_404(HREmployee.objects.select_for_update(of=('self',)).select_related('department_ref', 'designation_ref'), tenant=request.tenant, pk=employee_id)
         serializer = HREmployeeSerializer(employee, data=request.data, partial=True, context={'tenant': request.tenant})
         serializer.is_valid(raise_exception=True)
         try:

@@ -24,7 +24,7 @@ from django.http import FileResponse, HttpResponseRedirect
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.utils.crypto import constant_time_compare
-from rest_framework import status
+from rest_framework import status, serializers
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.permissions import AllowAny
 from rest_framework.permissions import BasePermission
@@ -1457,6 +1457,19 @@ class VendorPortalInvitations(APIView):
         return Response(status=204)
 
 
+class PortalInvoiceAmounts(serializers.Serializer):
+    taxable_total = serializers.DecimalField(max_digits=18, decimal_places=2, min_value=0)
+    gst_total = serializers.DecimalField(max_digits=18, decimal_places=2, min_value=0, default=Decimal('0'))
+    tds_total = serializers.DecimalField(max_digits=18, decimal_places=2, min_value=0, default=Decimal('0'))
+    invoice_total = serializers.DecimalField(max_digits=18, decimal_places=2, min_value=Decimal('0.01'))
+
+    def validate(self, data):
+        difference = data['taxable_total'] + data['gst_total'] - data['tds_total'] - data['invoice_total']
+        if abs(difference) > Decimal('0.02'):
+            raise serializers.ValidationError('Taxable amount plus GST minus TDS must match the invoice total.')
+        return data
+
+
 class VendorPortalAccess(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
@@ -1576,11 +1589,10 @@ class VendorPortalAccess(APIView):
             parse_date(str(request.data.get('invoice_date', ''))) if request.data.get('invoice_date') else None
         )
         due_date = parse_date(str(request.data.get('due_date', ''))) if request.data.get('due_date') else None
-        try:
-            total = Decimal(str(request.data.get('invoice_total', '0')))
-        except (InvalidOperation, TypeError):
-            return Response({'error': 'invoice_total must be a number'}, status=400)
-        if not invoice_no or not total.is_finite() or total <= 0:
+        amounts = PortalInvoiceAmounts(data=request.data)
+        if not amounts.is_valid():
+            return Response({'error': 'Enter reconciled taxable, GST, TDS and total amounts.', 'details': amounts.errors}, status=400)
+        if not invoice_no:
             return Response({'error': 'Invoice number and positive invoice total are required.'}, status=400)
         if not invoice_date or (request.data.get('due_date') and not due_date):
             return Response({'error': 'Enter valid invoice and due dates.'}, status=400)
@@ -1602,7 +1614,7 @@ class VendorPortalAccess(APIView):
             invoice_number=invoice_no,
             invoice_date=invoice_date,
             due_date=due_date,
-            invoice_total=total,
+            **amounts.validated_data,
             status=Invoice.Status.REVIEW_REQUIRED,
             source_channel='VENDOR_PORTAL',
         )

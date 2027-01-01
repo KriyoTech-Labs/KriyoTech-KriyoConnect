@@ -59,6 +59,9 @@ export default function SupplierPortalPage() {
   const [invoiceDate, setInvoiceDate] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [amount, setAmount] = useState("");
+  const [taxable, setTaxable] = useState("");
+  const [gst, setGst] = useState("0");
+  const [tds, setTds] = useState("0");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [activeInvoice, setActiveInvoice] = useState<Invoice | null>(null);
@@ -90,6 +93,9 @@ export default function SupplierPortalPage() {
     form.set("invoice_date", invoiceDate);
     form.set("due_date", dueDate);
     form.set("invoice_total", amount);
+    form.set("taxable_total", taxable);
+    form.set("gst_total", gst);
+    form.set("tds_total", tds);
     const response = await apiFetch(`/vendor-portal/access/${token}`, {
       method: "POST",
       body: form,
@@ -105,6 +111,9 @@ export default function SupplierPortalPage() {
       setFile(null);
       setInvoiceNumber("");
       setAmount("");
+      setTaxable("");
+      setGst("0");
+      setTds("0");
       await load();
     }
   }
@@ -195,6 +204,21 @@ export default function SupplierPortalPage() {
           onChange={(e) => setAmount(e.target.value)}
           className="rounded-lg border border-line px-3 py-2 text-sm"
         />
+        {[
+          { label: "Taxable amount (INR)", value: taxable, set: setTaxable },
+          { label: "GST amount (INR)", value: gst, set: setGst },
+          { label: "TDS amount (INR)", value: tds, set: setTds },
+        ].map((field) => (
+          <UiLabel key={field.label} className="grid gap-1 text-xs text-slate-500">
+            {t(field.label)}
+            <UiInput required type="number" min="0" step="0.01" value={field.value}
+              onChange={(e) => field.set(e.target.value)}
+              className="rounded-lg border border-line px-3 py-2 text-sm" />
+          </UiLabel>
+        ))}
+        <UiSmall className="text-slate-500 md:col-span-2">
+          {t("Taxable amount plus GST minus TDS must match the total amount.")}
+        </UiSmall>
         <UiLabel className="grid gap-1 text-xs text-slate-500">
           {t("Invoice date")}
           <DateField

@@ -5,6 +5,8 @@ export default function Page() {
       title="Admin audit log"
       description="Append-only record of internal control-plane changes."
       endpoint="/admin/audit-logs"
+      serverPagination
+      serverFilterFields={["actor", "action", "tenant"]}
       columns={[
         "created_at",
         "actor_email",

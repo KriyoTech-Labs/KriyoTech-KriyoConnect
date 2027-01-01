@@ -13,6 +13,11 @@ from .test_helpers import authenticate_staff
 
 @pytest.fixture
 def commercial(db):
+    # Keep behavior tests independent of data migrations and transaction flushes.
+    # Migration-backed runs still exercise the actual seeded rows unchanged.
+    for key, name in [('fleet_management', 'Fleet management'), ('fleet_fuel', 'Fuel management'),
+                      ('fleet_tracking', 'Fleet tracking'), ('control_tower', 'Control Tower')]:
+        Feature.objects.get_or_create(key=key, defaults={'name': name, 'solution_name': 'Transport'})
     user = User.objects.create_user(username='catalog-super', email='catalog-super@example.test')
     staff = AdminStaff.objects.create(user=user, role='SUPER_ADMIN')
     client = APIClient()

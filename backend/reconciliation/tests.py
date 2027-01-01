@@ -61,10 +61,16 @@ def _invoice_with_lines(tenant, vendor, number, po_number='PO-REC-1', rate=Decim
             tenant=tenant, grn=grn, purchase_order_line=po.lines.first(), description='Widget',
             item_code='W1', quantity_received=Decimal('10'), uom='EA',
         )
-    invoice = Invoice.objects.create(tenant=tenant, vendor=vendor, invoice_number=number, po_number=po_number)
+    vendor.gstin = '27ABCDE1234F1Z5'
+    vendor.save(update_fields=['gstin'])
+    invoice = Invoice.objects.create(tenant=tenant, vendor=vendor, invoice_number=number, po_number=po_number,
+        invoice_date=date.today(), supplier_gstin=vendor.gstin, taxable_total=rate * 10,
+        gst_total=rate * Decimal('1.8'), invoice_total=rate * Decimal('11.8'))
     InvoiceLine.objects.create(
         tenant=tenant, invoice=invoice, line_no=1, item_code='W1', description='Widget',
-        quantity=Decimal('10'), rate=rate, gst_rate=Decimal('18'),
+        quantity=Decimal('10'), rate=rate, uom='EA', gst_rate=Decimal('18'),
+        taxable_value=rate * 10, gst_amount=rate * Decimal('1.8'),
+        cgst_rate=9, cgst_amount=rate * Decimal('0.9'), sgst_rate=9, sgst_amount=rate * Decimal('0.9'),
     )
     return invoice
 
@@ -115,7 +121,7 @@ def test_pending_duplicate_is_potential_not_fraud():
     invoice = _invoice_with_lines(tenant, vendor, 'REC-INV-3')
     other = _invoice_with_lines(tenant, vendor, 'REC-INV-3B')
     DuplicateCheck.objects.create(
-        tenant=tenant, invoice=invoice, candidate_invoice=other, kind='SAME_NUMBER', score=99,
+        tenant=tenant, invoice=invoice, candidate_invoice=other, kind=DuplicateCheck.Kind.EXACT, score=Decimal('0.99'),
         decision=DuplicateCheck.Decision.PENDING,
     )
 
@@ -141,11 +147,11 @@ def test_api_scopes_sessions_and_matches_by_tenant():
     run_session(session_a.id)
     run_session(session_b.id)
 
-    response = _client(tenant_a, user_a).get('/api/v1/reconciliation/sessions')
+    response = _client(tenant_a, user_a).get('/api/v1/reconciliation/sessions/')
     assert response.status_code == 200
     assert [row['id'] for row in _rows(response)] == [str(session_a.id)]
 
-    response = _client(tenant_a, user_a).get('/api/v1/reconciliation/matches')
+    response = _client(tenant_a, user_a).get('/api/v1/reconciliation/matches/')
     assert response.status_code == 200
     assert {row['invoice'] for row in _rows(response)} == {str(invoice_a.id)}
 
@@ -158,13 +164,13 @@ def test_session_create_and_synchronous_run_endpoint():
     invoice = _invoice_with_lines(tenant, vendor, 'API-RUN-1')
     client = _client(tenant, user)
 
-    created = client.post('/api/v1/reconciliation/sessions', {
+    created = client.post('/api/v1/reconciliation/sessions/', {
         'name': 'Run batch', 'invoice_ids': [str(invoice.id)],
     }, format='json')
     assert created.status_code == 201, created.data
 
     session_id = created.json()['id']
-    run = client.post(f'/api/v1/reconciliation/sessions/{session_id}/run', {'synchronous': True}, format='json')
+    run = client.post(f'/api/v1/reconciliation/sessions/{session_id}/run/', {'synchronous': True}, format='json')
     assert run.status_code == 200, run.data
     assert run.json()['status'] == ReconciliationSession.Status.COMPLETED
     assert ReconciliationMatch.objects.filter(session_id=session_id, invoice=invoice).exists()
@@ -181,6 +187,9 @@ def test_policy_endpoint_updates_thresholds_without_auto_approval():
     }, format='json')
     assert response.status_code == 200, response.data
     assert response.json()['high_confidence_min'] == '0.9700'
+    from audit.models import AuditLog
+    audit = AuditLog.objects.get(tenant=tenant, action='RECONCILIATION_POLICY_UPDATED')
+    assert audit.metadata['high_confidence_min'] == '0.9700'
 
     status_response = client.get('/api/v1/reconciliation/engine-status')
     assert status_response.status_code == 200

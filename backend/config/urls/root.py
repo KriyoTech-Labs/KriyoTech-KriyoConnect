@@ -1,3 +1,5 @@
+from admin_console.organization_governance import CustomerOffboarding
+from admin_console.support_knowledge import CustomerArticles
 """
 Root URL configuration for KriyoConnect project.
 """
@@ -14,8 +16,11 @@ from drf_spectacular.views import (
     SpectacularSwaggerView,
 )
 from inventory.warehouse_api import WarehouseAvailability, WarehouseSetup, WarehouseTrace, WarehouseWorkDetail, WarehouseWorkList
+from ledger.company_books import CompanyBooks
+from ledger.historical_books import HistoricalCompanyBooks
+from ledger.historical_cutover import HistoricalOpening
 from config.workspace_registers import (
-    AccountingAccounts, AccountingJournal, GoodsReceiptRegister, JournalRegisterDetail,
+    AccountingAccounts, AccountingCompanies, AccountingCompanyActivity, AccountingJournal, GoodsReceiptRegister, JournalRegisterDetail,
     PurchaseOrderRegister, WarehouseBalances, WarehouseItems, WarehouseLocations,
 )
 from urllib.parse import urlencode
@@ -25,6 +30,11 @@ import json
 from config.views import bad_request, permission_denied, page_not_found, server_error
 from accounts.auth import UnifiedLoginView
 from admin_console.standalone_products import StandaloneProductBilling
+from admin_console.platform_views import CustomerSupportConsent
+from admin_console.support_center import CustomerTickets
+from admin_console.support_attachments import CustomerSupportAttachments
+from admin_console.privacy_workflows import MyPrivacyCases, MyPrivacyExport
+from admin_console.offline_product_payments import WorkspaceProductReceiptDownload
 from invoices.views import Me, MyWorkspaces
 from accounts.password_reset import PasswordResetConfirm, PasswordResetRequest
 from accounts.browser_sessions import SessionLogoutView, SessionRefreshView
@@ -91,6 +101,17 @@ def service_identity(request):
 
 
 urlpatterns = [
+    path('api/v1/support/offboarding', CustomerOffboarding.as_view()),
+    path('api/v1/auth/privacy-export', MyPrivacyExport.as_view()),
+    path('api/v1/auth/privacy-requests', MyPrivacyCases.as_view()),
+    path('api/v1/support/articles', CustomerArticles.as_view()),
+    path('api/v1/support/tickets', CustomerTickets.as_view()),
+    path('api/v1/support/tickets/<uuid:ticket_id>', CustomerTickets.as_view()),
+    path('api/v1/support/tickets/<uuid:ticket_id>/attachments', CustomerSupportAttachments.as_view()),
+    path('api/v1/support/tickets/<uuid:ticket_id>/attachments/<uuid:attachment_id>', CustomerSupportAttachments.as_view()),
+    path('api/v1/platform/', include('admin_console.platform_urls')),
+    path('api/v1/support-access/consent', CustomerSupportConsent.as_view()),
+    path('api/v1/standalone-products/<slug:product>/payments/<uuid:payment_id>/receipt', WorkspaceProductReceiptDownload.as_view()),
     # Legacy
     path("invite/accept", legacy_invitation_page, name="legacy_invitation_page"),
     path("invite/accept/", legacy_invitation_page),
@@ -215,6 +236,11 @@ urlpatterns = [
     path("api/v1/warehouse/lots", WarehouseTrace.as_view(), {"register": "lots"}),
     path("api/v1/warehouse/movements", WarehouseTrace.as_view(), {"register": "movements"}),
     path("api/v1/accounting/accounts", AccountingAccounts.as_view()),
+    path("api/v1/accounting/companies", AccountingCompanies.as_view()),
+    path("api/v1/accounting/companies/<uuid:company_id>/books", CompanyBooks.as_view()),
+    path("api/v1/accounting/companies/<uuid:company_id>/historical-books", HistoricalCompanyBooks.as_view()),
+    path("api/v1/accounting/companies/<uuid:company_id>/historical-opening", HistoricalOpening.as_view()),
+    path("api/v1/accounting/company-activity", AccountingCompanyActivity.as_view()),
     path("api/v1/accounting/journal", AccountingJournal.as_view()),
     path("api/v1/accounting/journal/<uuid:entry_id>", JournalRegisterDetail.as_view()),
     path("api/v1/purchase-orders/register", PurchaseOrderRegister.as_view()),

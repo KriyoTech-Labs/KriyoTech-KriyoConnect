@@ -6,6 +6,7 @@ import {
   matchNavigation,
   workspaceNavigation,
 } from "@/lib/workspace-navigation";
+import { canonicalAdminPath } from "@/lib/admin-tool-routes";
 
 const authPages = new Set([
   "/login",
@@ -45,7 +46,8 @@ export function safeReturnPath(input: string | null) {
 export function workspaceLanding(access: NavigationAccess, requested: string) {
   const catalog = workspaceNavigation(access);
   const path = requested.split("?")[0];
-  if (path === "/account-security") return requested;
+  if (path === "/account-security" || path === "/organization-approvals")
+    return requested;
   if (
     path &&
     !publicIdentityPath(path) &&
@@ -65,8 +67,9 @@ export function workspaceLanding(access: NavigationAccess, requested: string) {
 }
 
 export function adminLanding(requested: string) {
-  const path = requested.split("?")[0];
+  const canonical = canonicalAdminPath(requested);
+  const path = canonical.split("?")[0];
   return path === "/admin-console" || path.startsWith("/admin-console/")
-    ? requested
+    ? canonical
     : "/admin-console";
 }

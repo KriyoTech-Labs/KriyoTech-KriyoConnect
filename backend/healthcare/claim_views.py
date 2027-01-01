@@ -41,11 +41,17 @@ def policies_for(request):
 
 
 def claims_for(request):
-    return InsuranceClaim.objects.using("default").filter(policy__in=policies_for(request))
+    from .cashless_models import CashlessCase
+    from .cashless_api import cases
+    rows = InsuranceClaim.objects.using("default").filter(policy__in=policies_for(request))
+    linked = CashlessCase.objects.filter(claim_id=OuterRef("pk"))
+    return rows.annotate(cashless_linked=Exists(linked)).filter(Q(cashless_linked=False) | Q(pk__in=cases(request).exclude(claim__isnull=True).values("claim_id")))
 
 
 def claim_lock(request, pk):
     lock_department_scope(request)
+    candidate = get_object_or_404(claims_for(request), pk=pk)
+    Branch.objects.select_for_update().get(pk=candidate.policy.branch_id)
     return get_object_or_404(claims_for(request).select_related("policy__branch", "policy__insurer", "policy__tpa")
                              .select_for_update(of=("self",)), pk=pk)
 
@@ -234,18 +240,8 @@ class Claims(ClaimAPI):
         lock_department_scope(request)
         data = inputs(ClaimCreate, request.data)
         policy = get_object_or_404(policies_for(request).select_related("branch"), pk=data.pop("policy"))
-        Branch.objects.select_for_update().get(pk=policy.branch_id)
-        if InsuranceClaim.objects.using("default").filter(
-            policy__branch_id=policy.branch_id, policy__department=policy.department,
-            policy__insurer_id=policy.insurer_id, source_reference=data["source_reference"],
-        ).exists():
-            raise ValidationError("This payer already has a claim for the source reference in this department.")
-        claim, created = InsuranceClaim.objects.using("default").get_or_create(
-            policy=policy, source_reference=data.pop("source_reference"), defaults=data,
-        )
-        if not created:
-            raise ValidationError("A claim already exists for this source reference and policy.")
-        activity(claim, request.user, "CREATED")
+        from .claims import create_claim
+        claim = create_claim(policy, request.user, data)
         return Response({"id": claim.pk, "version": claim.version}, status=201)
 
 
@@ -269,8 +265,10 @@ class ClaimDetail(ClaimAPI):
     def get(self, request, pk):
         claim = get_object_or_404(with_receipts(claims_for(request)).select_related(
             "policy__insurer", "policy__tpa", "policy__branch"), pk=pk)
+        from .cashless_models import CashlessCase
+        cashless_case = CashlessCase.objects.filter(claim=claim).values_list("pk", flat=True).first()
         from contracts.tariffs import resolve_tariff
-        return Response({**claim_row(claim), "billed_amount": money(claim.billed_amount),
+        return Response({**claim_row(claim), "cashless_case": cashless_case, "billed_amount": money(claim.billed_amount),
                          "tariff_service_code": claim.tariff_service_code, "tariff_unit": claim.tariff_unit,
                          "tariff_quantity": str(claim.tariff_quantity) if claim.tariff_quantity is not None else None,
                          "tariff": resolve_tariff(claim),
@@ -294,6 +292,8 @@ class ClaimDetail(ClaimAPI):
             raise ValidationError("Keep the original source reference when editing a claim.")
         for field, value in data.items():
             setattr(claim, field, value)
+        from .cashless_services import claim_binding
+        claim_binding(claim)
         if claim.status == Status.READY:
             claim.status = Status.DRAFT
         claim.version += 1

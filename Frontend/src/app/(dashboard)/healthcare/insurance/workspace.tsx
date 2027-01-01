@@ -3,13 +3,15 @@
 import { OverviewHeader } from "../overview";
 import { WorkspacePanel as UiCard, WorkspacePanelBody as UiCardContent } from "../workspace-panel";
 import panelStyles from "../workspace-panel.module.css";
-import { useContext, useState, type FormEvent, type ReactNode } from "react";
+import { useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import Link from "next/link";
 import { UiAlert, UiButton, UiH2, UiInput, UiSelect } from "@/components/product-ui";
 import { WorkspaceAccessContext } from "@/components/workspace-access-context";
 import { activeBranchId } from "@/lib/api";
 import { canOpenWorkspacePage } from "@/lib/navigation-access";
 
 import { Field, Load, Pagination, Table, healthcare, useData } from "../workspace";
+import { ClaimEvidence } from "./claim-evidence";
 
 type Page<T> = { count: number; next: string | null; previous: string | null; results: T[] };
 type Provider = { id: string; code: string; name: string; kind: string; active: boolean };
@@ -22,7 +24,7 @@ type Check = { rule_code: string; status: string; message: string; expected: str
 type Receipt = { id: string; reference: string; amount: string; status: string; journal_number: string; creator: string;
   received_on?: string; journal_status?: string;
   cash_account?: { code: string; name: string }; receivable_account?: { code: string; name: string } };
-type ClaimDetail = Claim & { billed_amount: string; contractual_deduction: string; preauthorization_reference: string;
+type ClaimDetail = Claim & { cashless_case?: string | null; billed_amount: string; contractual_deduction: string; preauthorization_reference: string;
   tariff_service_code: string; tariff_unit: string; tariff_quantity: string | null;
   tariff: { contract_number: string; unit_rate: string; quantity: string; expected: string; amendment: number | null } | null;
   preauthorized_amount: string | null; evidence: Record<string, string>; checks: Check[];
@@ -95,10 +97,11 @@ function ClaimRecord({ claim, accounts, loadAccounts, accountPage, setAccountPag
 }) {
   const endpoint = `insurance/claims/${claim.id}`;
   const draft = ["DRAFT", "READY", "REJECTED"].includes(claim.workflow_status);
-  const mayReject = claim.workflow_status === "SUBMITTED" && claim.settlements.every((row) => row.status === "CANCELLED");
+  const mayReject = !claim.cashless_case && claim.workflow_status === "SUBMITTED" && claim.settlements.every((row) => row.status === "CANCELLED");
   return <UiCard><UiCardContent className="space-y-4">
     <UiH2>{claim.source_reference} · {nice(claim.status)}</UiH2>
     <p>{claim.payer} · {claim.department} · Expected {claim.expected} · Received {claim.received} · Outstanding {claim.outstanding}</p>
+    {claim.cashless_case && <p><Link href={`/healthcare/cashless?case=${claim.cashless_case}`} className="underline">Cashless decisions and appeals</Link></p>}
     {claim.tariff && <section className="space-y-2" aria-label="Applied insurer tariff">
       <h3>Applied insurer tariff</h3>
       <p>{claim.tariff.contract_number} · Rate {claim.tariff.unit_rate} × {claim.tariff.quantity} · Net {claim.tariff.expected}</p>
@@ -107,7 +110,7 @@ function ClaimRecord({ claim, accounts, loadAccounts, accountPage, setAccountPag
     <Table headings={["Rule", "Result", "Details"]} rows={claim.checks.map((check) => [nice(check.rule_code), nice(check.status), check.message])} />
     {draft && writable && <details><summary>Edit claim evidence</summary><ClaimEditor key={claim.version} claim={claim} policies={[]}
       busy={busy} submit={(data) => { void change(endpoint, data, "Claim updated.", "PUT"); }} /></details>}
-    {draft && writable && <UiButton disabled={busy} onClick={() => void change(endpoint, { version: claim.version, action: "VALIDATE" }, "Validation recorded.")}>Validate claim</UiButton>}
+    {draft && writable && !(claim.cashless_case && claim.workflow_status === "REJECTED") && <UiButton disabled={busy} onClick={() => void change(endpoint, { version: claim.version, action: "VALIDATE" }, "Validation recorded.")}>Validate claim</UiButton>}
     {claim.workflow_status === "READY" && writable && <Form busy={busy} button="Record external submission" submit={(fields) => {
       void change(endpoint, { ...fields, version: claim.version, action: "SUBMIT" }, "Submission recorded.");
     }}><Input name="reference" title="Payer submission reference" />
@@ -158,6 +161,7 @@ function ClaimRecord({ claim, accounts, loadAccounts, accountPage, setAccountPag
       </>}</Load>
     </details>}
     <UiH2>Claim history</UiH2>
+    <ClaimEvidence key={claim.id} claim={claim.id} writable={writable} />
     <Table headings={["Action", "Reference", "Recorded", "Review notes"]} rows={claim.history.map((row) => [
       nice(row.action), row.reference || "—", new Date(row.created_at).toLocaleString(),
       row.detail.reason ? nice(row.detail.reason) : row.detail.checks?.filter((check) => check.status !== "PASS")
@@ -183,6 +187,12 @@ export function InsuranceWorkspace() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const claim = query.get("claim") || "", requestedBranch = query.get("branch") || "";
+    if (/^[0-9a-f-]{36}$/i.test(claim)) setSelected(claim);
+    if (/^[0-9a-f-]{36}$/i.test(requestedBranch)) setBranch(requestedBranch);
+  }, []);
   const query = new URLSearchParams({ branch: branch || "all" });
   const path = (name: string) => `${name}?${query}`;
   const options = useData<Options>(allowed ? "options?branch=all" : null, 0);

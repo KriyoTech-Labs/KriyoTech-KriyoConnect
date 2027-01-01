@@ -16,8 +16,28 @@ from .models import AdminAuditLog, AdminStaff, KriyoHRPrice, KriyoHRSubscription
 from .test_helpers import authenticate_staff
 
 
+def employee_with_self_service(**kwargs):
+    """Create an employee explicitly provisioned for the self-service scenarios below."""
+    employee = HREmployee.objects.create(**kwargs)
+    grant_employee_self_service(employee)
+    return employee
+
+
+def grant_employee_self_service(employee):
+    from hr.models import HRFeatureAssignment
+
+    for feature in HRFeatureAssignment.FeatureName.values:
+        HRFeatureAssignment.objects.get_or_create(tenant=employee.tenant, employee=employee, feature=feature)
+    return employee
+
+
 @pytest.fixture
 def kriyohr_workspace(db):
+    # Schema-only runs must provide the same catalogue prerequisite as migrated databases.
+    from importlib import import_module
+    from django.apps import apps
+
+    import_module('admin_console.migrations.0034_reconcile_kriyohr_feature_catalog').reconcile_hr_features(apps, None)
     admin_user = User.objects.create_user(username='hr-admin', email='hr-admin@example.test')
     staff = AdminStaff.objects.create(user=admin_user, role=AdminStaff.Role.SUPER_ADMIN)
     admin = APIClient()
@@ -36,21 +56,55 @@ def kriyohr_workspace(db):
     return admin, workspace, hr, tenant, staff
 
 
+@pytest.mark.parametrize('path,feature', [
+    ('loans', 'VIEW_LEAVE'),
+    ('forms', 'HR_SELF_SERVICE'),
+    ('assets', 'HR_SELF_SERVICE'),
+    ('onboarding', 'HR_SELF_SERVICE'),
+])
+def test_self_service_requires_active_assignment_and_retains_tenant_scope(kriyohr_workspace, path, feature):
+    from hr.models import HRFeatureAssignment
+
+    admin, _, _, tenant, _ = kriyohr_workspace
+    grant = admin.post(f'/api/v1/admin/companies/{tenant.pk}/products/kriyohr/trial', {
+        'trial_days': 14, 'reason': 'Verify explicit self-service access',
+    }, format='json')
+    assert grant.status_code == 200
+    user = User.objects.create_user(username='unassigned-employee')
+    Membership.objects.create(tenant=tenant, user=user, role=Membership.Role.EMPLOYEE)
+    employee = HREmployee.objects.create(tenant=tenant, user=user, first_name='Unassigned')
+    client = APIClient()
+    client.force_authenticate(user=user)
+    client.credentials(HTTP_X_WORKSPACE=tenant.workspace_key)
+    url = f'/api/v1/hr/{path}'
+    assert client.get(url).status_code == 403
+    assignment = HRFeatureAssignment.objects.create(tenant=tenant, employee=employee, feature=feature)
+    assert client.get(url).status_code == 200
+    assignment.is_active = False
+    assignment.save(update_fields=['is_active'])
+    assert client.get(url).status_code == 403
+    assignment.is_active = True
+    assignment.save(update_fields=['is_active'])
+    client.credentials(HTTP_X_WORKSPACE='different-workspace')
+    assert client.get(url).status_code == 403
+
+
 def test_kriyohr_source_tiers_are_super_admin_configurable(kriyohr_workspace):
     admin, _, _, _, staff = kriyohr_workspace
     price, _ = KriyoHRPrice.objects.get_or_create(defaults={'active': True, 'currency': 'INR'})
     assert price.active
     assert price.monthly_price is None
     source_tiers = {plan['code']: plan for plan in price.plan_catalog}
-    assert source_tiers['standard']['monthly_price'] == 299900
-    assert source_tiers['standard']['quarterly_price'] == 809730
-    assert source_tiers['standard']['semi_annual_price'] == 1529490
-    assert source_tiers['standard']['annual_price'] == 2879040
-    assert source_tiers['growth']['monthly_price'] == 599900
-    assert source_tiers['enterprise']['monthly_price'] == 1299900
-    assert source_tiers['trail']['max_employees'] == 5
+    assert set(source_tiers) == {'starter', 'growth', 'pro'}
+    assert source_tiers['starter']['monthly_price'] == 149900
+    assert source_tiers['starter']['quarterly_price'] == 449700
+    assert source_tiers['starter']['semi_annual_price'] == 899400
+    assert source_tiers['starter']['annual_price'] == 1499000
+    assert source_tiers['growth']['monthly_price'] == 299900
+    assert source_tiers['pro']['monthly_price'] == 499900
+    assert source_tiers['starter']['max_employees'] == 500
     loaded = admin.get('/api/v1/admin/products/kriyohr/pricing')
-    assert loaded.status_code == 200 and len(loaded.data['plans']) == 4
+    assert loaded.status_code == 200 and len(loaded.data['plans']) == 3
     edited_catalog = [dict(plan) for plan in price.plan_catalog]
     edited_catalog[1]['monthly_price'] = 310000
     response = admin.patch('/api/v1/admin/products/kriyohr/pricing', {
@@ -77,16 +131,16 @@ def test_kriyohr_checkout_uses_selected_source_plan_and_snapshots_it(kriyohr_wor
     with override_settings(RAZORPAY_KEY_ID='rzp_test', RAZORPAY_KEY_SECRET='secret', RAZORPAY_API_BASE_URL='https://api.razorpay.test/v1'):
         with patch('admin_console.kriyohr_products.razorpay_request', return_value=order):
             response = owner.post('/api/v1/hr/billing/create-order', {
-                'plan_code': 'standard', 'billing_cycle': 'MONTHLY',
+                'plan_code': 'growth', 'billing_cycle': 'MONTHLY',
             }, format='json')
     assert response.status_code == 201, response.data
-    assert response.data['amount'] == 299900 and response.data['plan_name'] == 'Standard'
+    assert response.data['amount'] == 299900 and response.data['plan_name'] == 'Growth'
     payment = Payment.objects.get(tenant=tenant, razorpay_order_id=order['id'])
-    assert (payment.kriyohr_plan_code, payment.kriyohr_plan_name, payment.kriyohr_employee_limit) == ('standard', 'Standard', 50)
+    assert (payment.kriyohr_plan_code, payment.kriyohr_plan_name, payment.kriyohr_employee_limit) == ('growth', 'Growth', 25)
     assert payment.kriyohr_price_revision == KriyoHRPrice.objects.first().revision
     activate_paid_subscription(payment)
     subscription = KriyoHRSubscription.objects.get(tenant=tenant)
-    assert (subscription.plan_code, subscription.plan_name, subscription.employee_limit) == ('standard', 'Standard', 50)
+    assert (subscription.plan_code, subscription.plan_name, subscription.employee_limit) == ('growth', 'Growth', 25)
     assert subscription.price_revision == payment.kriyohr_price_revision
 
 
@@ -229,8 +283,8 @@ def test_employee_leave_is_tenant_scoped_audited_and_manager_approved(kriyohr_wo
     employee_user = User.objects.create_user(username='leave-employee', email='leave-employee@example.test')
     for user in (manager_user, employee_user):
         Membership.objects.create(user=user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    manager = HREmployee.objects.create(tenant=tenant, user=manager_user, first_name='Mina', last_name='Manager')
-    employee = HREmployee.objects.create(tenant=tenant, user=employee_user, manager=manager, first_name='Noor', last_name='Staff')
+    manager = employee_with_self_service(tenant=tenant, user=manager_user, first_name='Mina', last_name='Manager')
+    employee = employee_with_self_service(tenant=tenant, user=employee_user, manager=manager, first_name='Noor', last_name='Staff')
 
     employee_client = APIClient()
     employee_client.force_authenticate(user=employee_user)
@@ -320,7 +374,7 @@ def test_employee_leave_is_tenant_scoped_audited_and_manager_approved(kriyohr_wo
     current_balance = employee_client.get('/api/v1/hr/leave/balances').data[0]
     assert str(current_balance['granted_days']) == '4.00' and str(current_balance['used_days']) == '3.00'
     foreign_tenant = Tenant.objects.create(name='Foreign leave workspace', workspace_key='foreign-leave-workspace')
-    foreign_employee = HREmployee.objects.create(tenant=foreign_tenant, first_name='Foreign', last_name='Employee')
+    foreign_employee = employee_with_self_service(tenant=foreign_tenant, first_name='Foreign', last_name='Employee')
     assert hr.put('/api/v1/hr/leave/balances', {**allocation, 'employee_id': str(foreign_employee.pk)}, format='json').status_code == 404
     allocation_audit = AuditLog.objects.get(tenant=tenant, action='HR_LEAVE_BALANCE_ALLOCATED')
     assert allocation_audit.metadata == {'changed_fields': ['granted_days']}
@@ -343,9 +397,9 @@ def test_comp_off_requests_are_tenant_scoped_audited_and_do_not_change_leave_bal
     peer_user = User.objects.create_user(username='comp-off-peer', email='comp-off-peer@example.test')
     for user in (manager_user, employee_user, peer_user):
         Membership.objects.create(user=user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    manager = HREmployee.objects.create(tenant=tenant, user=manager_user, first_name='Comp', last_name='Manager')
-    employee = HREmployee.objects.create(tenant=tenant, user=employee_user, manager=manager, first_name='Comp', last_name='Employee')
-    HREmployee.objects.create(tenant=tenant, user=peer_user, first_name='Comp', last_name='Peer')
+    manager = employee_with_self_service(tenant=tenant, user=manager_user, first_name='Comp', last_name='Manager')
+    employee = employee_with_self_service(tenant=tenant, user=employee_user, manager=manager, first_name='Comp', last_name='Employee')
+    employee_with_self_service(tenant=tenant, user=peer_user, first_name='Comp', last_name='Peer')
 
     def client_for(user):
         client = APIClient()
@@ -389,8 +443,8 @@ def test_hr_loan_applications_are_private_and_approval_does_not_disburse_or_chan
     peer_user = User.objects.create_user(username='loan-peer', email='loan-peer@example.test')
     for user in (employee_user, peer_user):
         Membership.objects.create(user=user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    HREmployee.objects.create(tenant=tenant, user=employee_user, first_name='Loan', last_name='Applicant')
-    HREmployee.objects.create(tenant=tenant, user=peer_user, first_name='Loan', last_name='Peer')
+    employee_with_self_service(tenant=tenant, user=employee_user, first_name='Loan', last_name='Applicant')
+    employee_with_self_service(tenant=tenant, user=peer_user, first_name='Loan', last_name='Peer')
 
     def client_for(user):
         client = APIClient()
@@ -447,7 +501,7 @@ def test_attendance_self_service_is_tenant_scoped_and_audited(kriyohr_workspace)
     }, format='json')
     employee_user = User.objects.create_user(username='attendance-employee', email='attendance-employee@example.test')
     Membership.objects.create(user=employee_user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    employee = HREmployee.objects.create(tenant=tenant, user=employee_user, first_name='Ari', last_name='Worker')
+    employee = employee_with_self_service(tenant=tenant, user=employee_user, first_name='Ari', last_name='Worker')
     client = APIClient()
     client.force_authenticate(user=employee_user)
     client.credentials(HTTP_X_WORKSPACE=tenant.workspace_key)
@@ -489,8 +543,8 @@ def test_hr_shifts_and_assignments_are_workspace_scoped_and_role_checked(kriyohr
     admin.post(f'/api/v1/admin/companies/{tenant.pk}/products/kriyohr/trial', {
         'trial_days': 14, 'reason': 'Shift workflow verification',
     }, format='json')
-    first = HREmployee.objects.create(tenant=tenant, first_name='Sam', last_name='One')
-    second = HREmployee.objects.create(tenant=tenant, first_name='Taylor', last_name='Two')
+    first = employee_with_self_service(tenant=tenant, first_name='Sam', last_name='One')
+    second = employee_with_self_service(tenant=tenant, first_name='Taylor', last_name='Two')
     shift_response = hr.post('/api/v1/hr/shifts', {
         'name': 'Morning', 'start_time': '09:00:00', 'end_time': '18:00:00', 'grace_period_minutes': 5,
     }, format='json')
@@ -551,8 +605,8 @@ def test_attendance_correction_requires_manager_review_and_audits_without_reason
     employee_user = User.objects.create_user(username='correction-employee', email='correction-employee@example.test')
     for user in (manager_user, employee_user):
         Membership.objects.create(user=user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    manager = HREmployee.objects.create(tenant=tenant, user=manager_user, first_name='Casey', last_name='Lead')
-    employee = HREmployee.objects.create(tenant=tenant, user=employee_user, manager=manager, first_name='Rin', last_name='Worker')
+    manager = employee_with_self_service(tenant=tenant, user=manager_user, first_name='Casey', last_name='Lead')
+    employee = employee_with_self_service(tenant=tenant, user=employee_user, manager=manager, first_name='Rin', last_name='Worker')
     correction_date = timezone.localdate() - timedelta(days=2)
     original_check_in = timezone.make_aware(datetime.combine(correction_date, time(9, 0)))
     original_check_out = original_check_in + timedelta(hours=8)
@@ -598,8 +652,8 @@ def test_timesheet_draft_submission_and_manager_approval_are_workspace_scoped(kr
     employee_user = User.objects.create_user(username='timesheet-employee', email='timesheet-employee@example.test')
     for user in (manager_user, employee_user):
         Membership.objects.create(user=user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    manager = HREmployee.objects.create(tenant=tenant, user=manager_user, first_name='Robin', last_name='Lead')
-    employee = HREmployee.objects.create(tenant=tenant, user=employee_user, manager=manager, first_name='Ash', last_name='Contributor')
+    manager = employee_with_self_service(tenant=tenant, user=manager_user, first_name='Robin', last_name='Lead')
+    employee = employee_with_self_service(tenant=tenant, user=employee_user, manager=manager, first_name='Ash', last_name='Contributor')
     client = APIClient()
     client.force_authenticate(user=employee_user)
     client.credentials(HTTP_X_WORKSPACE=tenant.workspace_key)
@@ -663,9 +717,9 @@ def test_overtime_request_checks_attendance_owner_and_manager_approval(kriyohr_w
     employee_user = User.objects.create_user(username='overtime-employee', email='overtime-employee@example.test')
     for user in (manager_user, employee_user):
         Membership.objects.create(user=user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    manager = HREmployee.objects.create(tenant=tenant, user=manager_user, first_name='Drew', last_name='Lead')
-    employee = HREmployee.objects.create(tenant=tenant, user=employee_user, manager=manager, first_name='Lee', last_name='Worker')
-    other_employee = HREmployee.objects.create(tenant=tenant, first_name='Other', last_name='Worker')
+    manager = employee_with_self_service(tenant=tenant, user=manager_user, first_name='Drew', last_name='Lead')
+    employee = employee_with_self_service(tenant=tenant, user=employee_user, manager=manager, first_name='Lee', last_name='Worker')
+    other_employee = employee_with_self_service(tenant=tenant, first_name='Other', last_name='Worker')
     request_date = timezone.localdate() - timedelta(days=1)
     attendance = HRAttendance.objects.create(tenant=tenant, employee=employee, attendance_date=request_date,
         check_in_at=timezone.now() - timedelta(days=1), check_out_at=timezone.now())
@@ -707,9 +761,9 @@ def test_hr_dashboard_returns_only_tenant_aggregate_counts(kriyohr_workspace):
     assert grant.status_code == 200
 
     department = HRDepartment.objects.create(tenant=tenant, name='Engineering')
-    employee = HREmployee.objects.create(tenant=tenant, first_name='Private', last_name='Person', department_ref=department)
-    HREmployee.objects.create(tenant=tenant, first_name='Inactive', last_name='Person', department='Operations', status=HREmployee.Status.INACTIVE)
-    HREmployee.objects.create(tenant=tenant, first_name='Leave', last_name='Person', status=HREmployee.Status.ON_LEAVE)
+    employee = employee_with_self_service(tenant=tenant, first_name='Private', last_name='Person', department_ref=department)
+    employee_with_self_service(tenant=tenant, first_name='Inactive', last_name='Person', department='Operations', status=HREmployee.Status.INACTIVE)
+    employee_with_self_service(tenant=tenant, first_name='Leave', last_name='Person', status=HREmployee.Status.ON_LEAVE)
     from hr.models import HRAttendance
     HRAttendance.objects.create(
         tenant=tenant, employee=employee, attendance_date=timezone.localdate(),
@@ -933,7 +987,7 @@ def test_hr_form_templates_are_tenant_scoped_and_only_hr_can_create(kriyohr_work
 
     employee_user = User.objects.create_user(username='form-employee', email='form-employee@example.test')
     Membership.objects.create(user=employee_user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    HREmployee.objects.create(tenant=tenant, user=employee_user, first_name='Form', last_name='Employee')
+    employee_with_self_service(tenant=tenant, user=employee_user, first_name='Form', last_name='Employee')
     employee = APIClient()
     employee.force_authenticate(user=employee_user)
     employee.credentials(HTTP_X_WORKSPACE=tenant.workspace_key)
@@ -965,7 +1019,7 @@ def test_hr_assets_are_tenant_scoped_and_assignments_are_private_and_audited(kri
     }, format='json')
     employee_user = User.objects.create_user(username='asset-employee', email='asset-employee@example.test')
     Membership.objects.create(user=employee_user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    employee = HREmployee.objects.create(tenant=tenant, user=employee_user, first_name='Asset', last_name='Holder')
+    employee = employee_with_self_service(tenant=tenant, user=employee_user, first_name='Asset', last_name='Holder')
     secret_serial = 'SERIAL-PRIVATE-927'
     created = hr.post('/api/v1/hr/assets', {
         'asset_tag': 'IT-100', 'name': 'Work laptop', 'category': 'Computer', 'serial_number': secret_serial,
@@ -997,7 +1051,7 @@ def test_hr_assets_are_tenant_scoped_and_assignments_are_private_and_audited(kri
     assert record.employee_id is None and record.assigned_on is None
 
     other_tenant = Tenant.objects.create(name='Other asset workspace', workspace_key='other-asset-workspace')
-    other_employee = HREmployee.objects.create(tenant=other_tenant, first_name='Cross', last_name='Tenant')
+    other_employee = employee_with_self_service(tenant=other_tenant, first_name='Cross', last_name='Tenant')
     cross_tenant = hr.post('/api/v1/hr/assets', {
         'asset_tag': 'IT-103', 'name': 'Cross tenant', 'category': 'Computer', 'employee_id': str(other_employee.pk),
     }, format='json')
@@ -1020,7 +1074,7 @@ def test_tax_declarations_are_private_reviewed_and_proof_upload_fails_closed(kri
     }, format='json')
     employee_user = User.objects.create_user(username='tax-employee', email='tax-employee@example.test')
     Membership.objects.create(user=employee_user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    employee = HREmployee.objects.create(tenant=tenant, user=employee_user, first_name='Tax', last_name='Employee')
+    employee = employee_with_self_service(tenant=tenant, user=employee_user, first_name='Tax', last_name='Employee')
     employee_client = APIClient()
     employee_client.force_authenticate(user=employee_user)
     employee_client.credentials(HTTP_X_WORKSPACE=tenant.workspace_key)
@@ -1102,9 +1156,9 @@ def test_reimbursement_claims_are_private_approved_without_payment_and_audited(k
     second_employee_user = User.objects.create_user(username='reimbursement-peer', email='reimbursement-peer@example.test')
     for user in (manager_user, employee_user, second_employee_user):
         Membership.objects.create(user=user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    manager = HREmployee.objects.create(tenant=tenant, user=manager_user, first_name='Ravi', last_name='Manager')
-    employee = HREmployee.objects.create(tenant=tenant, user=employee_user, manager=manager, first_name='Asha', last_name='Employee')
-    peer = HREmployee.objects.create(tenant=tenant, user=second_employee_user, first_name='Peer', last_name='Employee')
+    manager = employee_with_self_service(tenant=tenant, user=manager_user, first_name='Ravi', last_name='Manager')
+    employee = employee_with_self_service(tenant=tenant, user=employee_user, manager=manager, first_name='Asha', last_name='Employee')
+    peer = employee_with_self_service(tenant=tenant, user=second_employee_user, first_name='Peer', last_name='Employee')
 
     employee_client = APIClient()
     employee_client.force_authenticate(user=employee_user)
@@ -1169,9 +1223,9 @@ def test_reimbursement_receipts_are_scanned_private_and_visible_only_to_claimant
     peer_user = User.objects.create_user(username='receipt-peer', email='receipt-peer@example.test')
     for user in (manager_user, employee_user, peer_user):
         Membership.objects.create(user=user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    manager = HREmployee.objects.create(tenant=tenant, user=manager_user, first_name='Receipt', last_name='Manager')
-    HREmployee.objects.create(tenant=tenant, user=employee_user, manager=manager, first_name='Receipt', last_name='Employee')
-    HREmployee.objects.create(tenant=tenant, user=peer_user, first_name='Receipt', last_name='Peer')
+    manager = employee_with_self_service(tenant=tenant, user=manager_user, first_name='Receipt', last_name='Manager')
+    employee_with_self_service(tenant=tenant, user=employee_user, manager=manager, first_name='Receipt', last_name='Employee')
+    employee_with_self_service(tenant=tenant, user=peer_user, first_name='Receipt', last_name='Peer')
     def client_for(user):
         client = APIClient()
         client.force_authenticate(user=user)
@@ -1235,6 +1289,8 @@ def test_training_courses_and_enrollments_are_tenant_scoped_and_role_checked(kri
     admin.post(f'/api/v1/admin/companies/{tenant.pk}/products/kriyohr/trial', {'trial_days': 14, 'reason': 'Training workflow test'}, format='json')
     employee = hr.post('/api/v1/hr/employees', {'first_name': 'Tara', 'last_name': 'Mishra', 'user_id': str(employee_user.pk)}, format='json')
     assert employee.status_code == 201, employee.data
+    grant_employee_self_service(HREmployee.objects.get(pk=employee.data['id']))
+    assert employee.status_code == 201, employee.data
     course = hr.post('/api/v1/hr/training/courses', {
         'title': 'Workplace safety', 'description': 'Annual safety module', 'duration_hours': '2.50',
     }, format='json')
@@ -1263,6 +1319,8 @@ def test_performance_reviews_are_sensitive_tenant_scoped_and_hr_managed(kriyohr_
     employee_client.force_authenticate(user=employee_user)
     employee_client.credentials(HTTP_X_WORKSPACE=tenant.workspace_key)
     employee = hr.post('/api/v1/hr/employees', {'first_name': 'Rohan', 'last_name': 'Review', 'user_id': str(employee_user.pk)}, format='json')
+    assert employee.status_code == 201, employee.data
+    grant_employee_self_service(HREmployee.objects.get(pk=employee.data['id']))
     assert employee.status_code == 201
     review = hr.post('/api/v1/hr/performance/appraisals', {
         'employee_id': employee.data['id'], 'review_period': 'Q4 2026', 'rating': '4.2',
@@ -1275,7 +1333,7 @@ def test_performance_reviews_are_sensitive_tenant_scoped_and_hr_managed(kriyohr_
     updated = hr.patch(f"/api/v1/hr/performance/appraisals/{review.data['id']}", {'status': 'COMPLETED'}, format='json')
     assert updated.status_code == 200 and updated.data['status'] == HRPerformanceAppraisal.Status.COMPLETED
     other = Tenant.objects.create(name='Other appraisal tenant', workspace_key='other-appraisal-tenant')
-    foreign_employee = HREmployee.objects.create(tenant=other, first_name='Foreign', last_name='Person')
+    foreign_employee = employee_with_self_service(tenant=other, first_name='Foreign', last_name='Person')
     assert hr.post('/api/v1/hr/performance/appraisals', {
         'employee_id': str(foreign_employee.pk), 'review_period': 'Q4 2026',
     }, format='json').status_code == 400
@@ -1290,6 +1348,8 @@ def test_announcements_are_workspace_private_and_hr_published(kriyohr_workspace)
     employee_user = User.objects.create_user(username='announcement-employee', email='announcement-employee@example.test')
     Membership.objects.create(user=employee_user, tenant=tenant, role=Membership.Role.EMPLOYEE)
     employee = hr.post('/api/v1/hr/employees', {'first_name': 'Ari', 'last_name': 'Employee', 'user_id': str(employee_user.pk)}, format='json')
+    assert employee.status_code == 201, employee.data
+    grant_employee_self_service(HREmployee.objects.get(pk=employee.data['id']))
     assert employee.status_code == 201
     employee_client = APIClient()
     employee_client.force_authenticate(user=employee_user)
@@ -1321,6 +1381,8 @@ def test_helpdesk_tickets_are_private_to_employee_and_managed_by_hr(kriyohr_work
     employee_user = User.objects.create_user(username='ticket-employee', email='ticket-employee@example.test')
     Membership.objects.create(user=employee_user, tenant=tenant, role=Membership.Role.EMPLOYEE)
     employee = hr.post('/api/v1/hr/employees', {'first_name': 'Elena', 'last_name': 'Employee', 'user_id': str(employee_user.pk)}, format='json')
+    assert employee.status_code == 201, employee.data
+    grant_employee_self_service(HREmployee.objects.get(pk=employee.data['id']))
     assert employee.status_code == 201
     employee_client = APIClient()
     employee_client.force_authenticate(user=employee_user)
@@ -1339,6 +1401,8 @@ def test_helpdesk_tickets_are_private_to_employee_and_managed_by_hr(kriyohr_work
     other_user = User.objects.create_user(username='other-ticket-employee', email='other-ticket-employee@example.test')
     Membership.objects.create(user=other_user, tenant=tenant, role=Membership.Role.EMPLOYEE)
     other_employee = hr.post('/api/v1/hr/employees', {'first_name': 'Milan', 'last_name': 'Other', 'user_id': str(other_user.pk)}, format='json')
+    assert other_employee.status_code == 201, other_employee.data
+    grant_employee_self_service(HREmployee.objects.get(pk=other_employee.data['id']))
     other_client = APIClient()
     other_client.force_authenticate(user=other_user)
     other_client.credentials(HTTP_X_WORKSPACE=tenant.workspace_key)
@@ -1355,8 +1419,14 @@ def test_grievances_are_reporter_private_and_investigation_notes_are_hr_only(kri
     reporter_user = User.objects.create_user(username='grievance-reporter', email='grievance-reporter@example.test')
     Membership.objects.create(user=reporter_user, tenant=tenant, role=Membership.Role.EMPLOYEE)
     reporter = hr.post('/api/v1/hr/employees', {'first_name': 'Sana', 'last_name': 'Reporter', 'user_id': str(reporter_user.pk)}, format='json')
+    assert reporter.status_code == 201, reporter.data
+    grant_employee_self_service(HREmployee.objects.get(pk=reporter.data['id']))
     target = hr.post('/api/v1/hr/employees', {'first_name': 'Nikhil', 'last_name': 'Subject'}, format='json')
+    assert target.status_code == 201, target.data
+    grant_employee_self_service(HREmployee.objects.get(pk=target.data['id']))
     investigator = hr.post('/api/v1/hr/employees', {'first_name': 'Riya', 'last_name': 'Investigator', 'user_id': str(User.objects.get(email='hr-manager@example.test').pk)}, format='json')
+    assert investigator.status_code == 201, investigator.data
+    grant_employee_self_service(HREmployee.objects.get(pk=investigator.data['id']))
     assert reporter.status_code == target.status_code == investigator.status_code == 201
     reporter_client = APIClient()
     reporter_client.force_authenticate(user=reporter_user)
@@ -1377,13 +1447,15 @@ def test_grievances_are_reporter_private_and_investigation_notes_are_hr_only(kri
     outsider_user = User.objects.create_user(username='grievance-outsider', email='grievance-outsider@example.test')
     Membership.objects.create(user=outsider_user, tenant=tenant, role=Membership.Role.EMPLOYEE)
     outsider_employee = hr.post('/api/v1/hr/employees', {'first_name': 'Aman', 'last_name': 'Outsider', 'user_id': str(outsider_user.pk)}, format='json')
+    assert outsider_employee.status_code == 201, outsider_employee.data
+    grant_employee_self_service(HREmployee.objects.get(pk=outsider_employee.data['id']))
     outsider = APIClient()
     outsider.force_authenticate(user=outsider_user)
     outsider.credentials(HTTP_X_WORKSPACE=tenant.workspace_key)
     assert outsider.get('/api/v1/hr/grievances').data == []
     assert outsider.get(f"/api/v1/hr/grievances/{grievance.data['id']}").status_code == 403
     other = Tenant.objects.create(name='Other grievance tenant', workspace_key='other-grievance-tenant')
-    foreign_employee = HREmployee.objects.create(tenant=other, first_name='Foreign', last_name='Employee')
+    foreign_employee = employee_with_self_service(tenant=other, first_name='Foreign', last_name='Employee')
     assert hr.patch(f"/api/v1/hr/grievances/{grievance.data['id']}", {'investigator_id': str(foreign_employee.pk)}, format='json').status_code == 400
     from audit.models import AuditLog
     audit = AuditLog.objects.get(tenant=tenant, action='HR_GRIEVANCE_CREATED')
@@ -1396,6 +1468,8 @@ def test_goals_and_kpis_are_tenant_scoped_and_score_uses_active_weighted_kpis(kr
     employee_user = User.objects.create_user(username='goals-employee', email='goals-employee@example.test')
     Membership.objects.create(user=employee_user, tenant=tenant, role=Membership.Role.EMPLOYEE)
     employee = hr.post('/api/v1/hr/employees', {'first_name': 'Gita', 'last_name': 'Goals', 'user_id': str(employee_user.pk)}, format='json')
+    assert employee.status_code == 201, employee.data
+    grant_employee_self_service(HREmployee.objects.get(pk=employee.data['id']))
     assert employee.status_code == 201
     employee_client = APIClient()
     employee_client.force_authenticate(user=employee_user)
@@ -1417,7 +1491,7 @@ def test_goals_and_kpis_are_tenant_scoped_and_score_uses_active_weighted_kpis(kr
     assert employee_client.get('/api/v1/hr/performance/kpis').data[0]['id'] == kpi.data['id']
     assert employee_client.patch(f"/api/v1/hr/performance/goals/{goal.data['id']}", {'achieved_value': 8}, format='json').status_code == 403
     other = Tenant.objects.create(name='Other goals tenant', workspace_key='other-goals-tenant')
-    foreign_goal = HRGoal.objects.create(tenant=other, employee=HREmployee.objects.create(tenant=other, first_name='Foreign', last_name='Goal'), title='Foreign', start_date='2026-01-01', end_date='2026-12-31')
+    foreign_goal = HRGoal.objects.create(tenant=other, employee=employee_with_self_service(tenant=other, first_name='Foreign', last_name='Goal'), title='Foreign', start_date='2026-01-01', end_date='2026-12-31')
     cross_tenant = hr.post('/api/v1/hr/performance/kpis', {
         'employee_id': employee.data['id'], 'goal_id': str(foreign_goal.pk), 'title': 'Invalid cross-workspace link',
         'target_value': 1, 'start_date': '2026-01-01', 'end_date': '2026-12-31',
@@ -1432,6 +1506,8 @@ def test_certifications_are_workspace_private_and_verification_does_not_reveal_e
     employee_user = User.objects.create_user(username='cert-employee', email='cert-employee@example.test')
     Membership.objects.create(user=employee_user, tenant=tenant, role=Membership.Role.EMPLOYEE)
     employee = hr.post('/api/v1/hr/employees', {'first_name': 'Neel', 'last_name': 'Certified', 'user_id': str(employee_user.pk)}, format='json')
+    assert employee.status_code == 201, employee.data
+    grant_employee_self_service(HREmployee.objects.get(pk=employee.data['id']))
     assert employee.status_code == 201
     employee_client = APIClient()
     employee_client.force_authenticate(user=employee_user)
@@ -1458,7 +1534,7 @@ def test_certifications_are_workspace_private_and_verification_does_not_reveal_e
     other_hr.credentials(HTTP_X_WORKSPACE=other.workspace_key)
     assert other_hr.get('/api/v1/hr/certifications').data == []
     assert other_hr.get(f"/api/v1/hr/certifications/verify/{cert.data['verification_id']}").status_code == 404
-    foreign_employee = HREmployee.objects.create(tenant=other, first_name='Foreign', last_name='Cert')
+    foreign_employee = employee_with_self_service(tenant=other, first_name='Foreign', last_name='Cert')
     assert hr.post('/api/v1/hr/certifications', {
         'employee_id': str(foreign_employee.pk), 'name': 'Foreign credential', 'issuing_authority': 'Council', 'issue_date': '2025-01-01',
     }, format='json').status_code == 400
@@ -1491,6 +1567,7 @@ def test_surveys_are_single_submission_and_results_are_aggregate_only(kriyohr_wo
         Membership.objects.create(user=user, tenant=tenant, role=Membership.Role.EMPLOYEE)
         employee = hr.post('/api/v1/hr/employees', {'first_name': f'Survey{index}', 'last_name': 'Participant', 'user_id': str(user.pk)}, format='json')
         assert employee.status_code == 201
+        grant_employee_self_service(HREmployee.objects.get(pk=employee.data['id']))
         client = APIClient()
         client.force_authenticate(user=user)
         client.credentials(HTTP_X_WORKSPACE=tenant.workspace_key)
@@ -1538,7 +1615,7 @@ def test_employee_documents_are_private_tenant_scoped_and_self_service(kriyohr_w
     }, format='json')
     user = User.objects.create_user(username='document-employee', email='document-employee@example.test')
     Membership.objects.create(user=user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    employee = HREmployee.objects.create(tenant=tenant, user=user, first_name='Alex', last_name='Employee')
+    employee = employee_with_self_service(tenant=tenant, user=user, first_name='Alex', last_name='Employee')
     client = APIClient()
     client.force_authenticate(user=user)
     client.credentials(HTTP_X_WORKSPACE=tenant.workspace_key)
@@ -1585,7 +1662,7 @@ def test_holiday_calendar_is_workspace_scoped_and_hr_managed(kriyohr_workspace):
 
     employee_user = User.objects.create_user(username='holiday-employee', email='holiday-employee@example.test')
     Membership.objects.create(user=employee_user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    HREmployee.objects.create(tenant=tenant, user=employee_user, first_name='Holiday', last_name='Employee')
+    employee_with_self_service(tenant=tenant, user=employee_user, first_name='Holiday', last_name='Employee')
     employee = APIClient()
     employee.force_authenticate(user=employee_user)
     employee.credentials(HTTP_X_WORKSPACE=tenant.workspace_key)
@@ -1604,7 +1681,7 @@ def test_gate_passes_are_self_scoped_and_hr_decisions_are_audited(kriyohr_worksp
     }, format='json')
     user = User.objects.create_user(username='gatepass-employee', email='gatepass-employee@example.test')
     Membership.objects.create(user=user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    employee_profile = HREmployee.objects.create(tenant=tenant, user=user, first_name='Gate', last_name='Pass')
+    employee_profile = employee_with_self_service(tenant=tenant, user=user, first_name='Gate', last_name='Pass')
     employee = APIClient()
     employee.force_authenticate(user=user)
     employee.credentials(HTTP_X_WORKSPACE=tenant.workspace_key)
@@ -1637,7 +1714,7 @@ def test_hr_salary_revisions_are_self_scoped_and_isolated_from_driver_payroll(kr
     }, format='json')
     user = User.objects.create_user(username='salary-employee', email='salary-employee@example.test')
     Membership.objects.create(user=user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    employee = HREmployee.objects.create(tenant=tenant, user=user, first_name='Salary', last_name='Employee')
+    employee = employee_with_self_service(tenant=tenant, user=user, first_name='Salary', last_name='Employee')
     driver_count_before = DriverSalaryRecord.objects.filter(tenant=tenant).count()
     today = timezone.localdate()
     created = hr.post('/api/v1/hr/payroll/salaries', {
@@ -1660,7 +1737,7 @@ def test_hr_salary_revisions_are_self_scoped_and_isolated_from_driver_payroll(kr
     employee_client.credentials(HTTP_X_WORKSPACE=tenant.workspace_key)
     own_salary = employee_client.get('/api/v1/hr/payroll/salaries')
     assert own_salary.status_code == 200 and len(own_salary.data) == 1
-    other_employee = HREmployee.objects.create(tenant=tenant, first_name='Other', last_name='Person')
+    other_employee = employee_with_self_service(tenant=tenant, first_name='Other', last_name='Person')
     assert employee_client.get(f'/api/v1/hr/payroll/salaries?employee_id={other_employee.pk}').status_code == 403
     revisions = HREmployeeSalary.objects.filter(tenant=tenant, employee=employee).order_by('effective_from')
     assert list(revisions.values_list('effective_to', flat=True)) == [future_date - timedelta(days=1), None]
@@ -1680,7 +1757,7 @@ def test_salary_components_are_workspace_scoped_and_self_visible(kriyohr_workspa
     }, format='json')
     user = User.objects.create_user(username='component-employee', email='component-employee@example.test')
     Membership.objects.create(user=user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    employee = HREmployee.objects.create(tenant=tenant, user=user, first_name='Component', last_name='Employee')
+    employee = employee_with_self_service(tenant=tenant, user=user, first_name='Component', last_name='Employee')
     component = hr.post('/api/v1/hr/payroll/components', {
         'name': 'Housing allowance', 'component_type': 'EARNING', 'description': 'Recurring housing allowance',
     }, format='json')
@@ -1725,7 +1802,7 @@ def test_payroll_draft_snapshots_full_month_amounts_and_employee_self_access(kri
     period_end = date(target_year, target_month, __import__('calendar').monthrange(target_year, target_month)[1])
     user = User.objects.create_user(username='payroll-employee', email='payroll-employee@example.test')
     Membership.objects.create(user=user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    employee = HREmployee.objects.create(tenant=tenant, user=user, first_name='Payroll', last_name='Employee', employee_code='P-1')
+    employee = employee_with_self_service(tenant=tenant, user=user, first_name='Payroll', last_name='Employee', employee_code='P-1')
     manager_user = Membership.objects.get(tenant=tenant, role=Membership.Role.HR).user
     salary = HREmployeeSalary.objects.create(tenant=tenant, employee=employee, base_salary='40000.00', currency='INR', effective_from=period_start, created_by=manager_user)
     earning = HRSalaryComponent.objects.create(tenant=tenant, name='Monthly allowance', component_type='EARNING', created_by=manager_user)
@@ -1779,7 +1856,7 @@ def test_onboarding_plan_is_tenant_scoped_and_cannot_complete_open_tasks(kriyohr
     }, format='json')
     user = User.objects.create_user(username='onboarding-employee', email='onboarding-employee@example.test')
     Membership.objects.create(user=user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    employee = HREmployee.objects.create(tenant=tenant, user=user, first_name='Onboard', last_name='Employee')
+    employee = employee_with_self_service(tenant=tenant, user=user, first_name='Onboard', last_name='Employee')
     created = hr.post('/api/v1/hr/onboarding', {
         'employee_id': str(employee.pk), 'status': 'INITIATED',
         'checklist': [{'label': 'Review handbook', 'done': False}, {'label': 'Set up equipment', 'done': False}],
@@ -1814,7 +1891,7 @@ def test_offboarding_clearance_and_access_are_scoped(kriyohr_workspace):
     }, format='json')
     user = User.objects.create_user(username='exiting-employee')
     Membership.objects.create(user=user, tenant=tenant, role=Membership.Role.EMPLOYEE)
-    employee = HREmployee.objects.create(tenant=tenant, user=user, first_name='Exit', last_name='Employee')
+    employee = employee_with_self_service(tenant=tenant, user=user, first_name='Exit', last_name='Employee')
     employee_client = APIClient()
     employee_client.force_authenticate(user=user)
     employee_client.credentials(HTTP_X_WORKSPACE=tenant.workspace_key)
@@ -1831,5 +1908,5 @@ def test_offboarding_clearance_and_access_are_scoped(kriyohr_workspace):
     assert finished.status_code == 200 and finished.data['completed_at']
     assert hr.patch(url, {'status': 'IN_PROGRESS'}, format='json').status_code == 400
     foreign = Tenant.objects.create(name='Other offboarding tenant', workspace_key='other-offboarding')
-    foreign_employee = HREmployee.objects.create(tenant=foreign, first_name='Other', last_name='Employee')
+    foreign_employee = employee_with_self_service(tenant=foreign, first_name='Other', last_name='Employee')
     assert hr.post('/api/v1/hr/offboarding', {'employee_id': str(foreign_employee.pk)}, format='json').status_code == 404

@@ -1,0 +1,39 @@
+# KriyoConnect codebase audit
+
+Audit date: 2026-12-29. Scope: existing working tree, including pre-existing uncommitted healthcare, admin and permissions changes. Those changes are not attributed to this batch. This is a recursive static assessment plus targeted runtime validation, not a completed production certification or an exhaustive business acceptance audit.
+
+## Inventory and actual stack
+
+See [SOURCE_INVENTORY.md](SOURCE_INVENTORY.md) and [SOURCE_INVENTORY.json](SOURCE_INVENTORY.json) for recursive file, model, relation, route and test discovery. Final scan: 5,113 files, 475 direct model declarations and 742 statically discovered test functions. The generator excludes secrets, runtime data, dependencies and generated build assets. It reads source without importing application code. [REGISTERED_MODELS.json](REGISTERED_MODELS.json) separately records 535 loaded project models using Django metadata without querying business tables. Symbol discovery does not prove functionality.
+
+Frontend: Next.js 15.5.29, React 18, TypeScript, Tailwind 3, MUI, Radix, TanStack Query; Vitest and Playwright already configured. Backend: Django 5, DRF, SimpleJWT, drf-spectacular, PostgreSQL, Redis, Celery, Channels, django-storages. Preserve this stack; no new dependency is necessary for the initial repair.
+
+`backend/config/settings/base.py` registers the original domain applications. `ROOT_URLCONF = config.urls.root`: the active configuration is `backend/config/urls/root.py`, not the similarly named `backend/config/urls.py`, `backend/urls.py` or the old settings.py. OpenAPI already exists at `/api/v1/schema/`, `/api/v1/docs/` and `/api/v1/redoc/`; do not recreate it.
+
+## Domain assessment
+
+| Domain | Evidence inspected | Assessment and consequence |
+|---|---|---|
+| Core | tenants/models.py, accounts/models.py, accounts/permissions.py, config/onboarding.py | Tenant, Branch, Membership, BranchMembership and workspace onboarding exist. Shared-table isolation depends on request scoping, not database row-level security. Separate legal-company hierarchy is not established by Tenant alone. |
+| Registry/billing | admin_console/models.py, services.py, product_access.py, solution_catalog.py; Frontend/src/components/admin/product-access-controls.tsx | Feature, PlanFeature, Subscription, TenantFeatureOverride and CompanyProductAccess already exist. Extend this entitlement system; do not build a competing registry. Dependency/version lifecycle and tenant Apps marketplace still need design and acceptance tests. |
+| CRM | sales_crm/models.py, urls.py, permissions.py, tests.py, tests_automation.py; Frontend/src/app/(dashboard)/crm | Leads, contacts, companies, opportunities, pipelines, activities, tasks, campaigns, scoring and automation exist. CRM Company is a customer account, not the legal operating company. Provider availability and complete order-to-cash coverage remain unverified. |
+| Procurement/AP | procurement/models.py, invoices/views.py, phase2.py, phase2_extended.py, payments/views.py | PurchaseOrder, revisions, GRN, invoice approvals and payment instruction workflows exist. Do not recreate supplier/PO/GRN tables. RFQ and requisition workflows need feature-specific review. |
+| Accounting | ledger/models.py, services.py, posting.py, guards.py, views.py, serializers.py; config/workspace_registers.py; Frontend/src/features/accounting/workspace.tsx | Persistent chart of accounts and journals; active UI exposes read-only registers. Full ledger viewsets remain unmounted. Reporting reversal/sign defects are repaired. Batch 4 adds canonical atomic posting, numbering, authorized period transitions, normal-ORM immutability and audited reversal; full workflow/UI acceptance remains pending. |
+| Analytics | business_analytics/service.py, views.py; invoices/urls.py | Active `/api/v1/analytics/overview` already scopes data and includes POSTED and REVERSED journals with signed amounts. Reuse this behavior when repairing ledger reports. Exports have permission checks, throttling and audit logs. |
+| Inventory | inventory/models.py, services.py, warehouse_api.py, test_warehouse_work.py | Stock items, locations, movements, balances and warehouse workflows exist. Existing in-progress services changes must be preserved. Full MRP or warehouse parity cannot be inferred from stock models. |
+| Reconciliation | matching, reconciliation, rule_reconciliation; config/urls/root.py | Multiple engines exist. Active `/reconciliation/` points to reconciliation.urls; deterministic engine is under `/rule-reconciliation/`. Universal engine URL file exists but is not mounted at the requested universal prefix. Consolidate adapters without changing existing API contracts. |
+| HR | hr/models.py, urls.py, tests/test_hr_apis.py, tests/test_workflow_execution.py | Broad employee, leave, attendance, payroll, performance and workflow models exist. Sensitive-data access and statutory rules need targeted verification. |
+| Fleet | fleet and fleet_* modules; commercial; Frontend/src/app/(dashboard)/fleet | Extensive transport and driver finance functionality plus many existing regression suites. Verify real telemetry separately from demo/simulator providers. Avoid copying fleet masters into new logistics modules. |
+| Healthcare | healthcare/models.py, hospital_models.py, frontdesk_models.py, flow_models.py, cashless_models.py, discharge_models.py; healthcare/urls.py | Substantial existing and uncommitted hospital, portal, queue, insurance and discharge functionality. Preserve migrations 0012–0024 and concurrent work. Patient isolation and consent remain release gates. |
+| Contracts/docs | contracts/models.py, documents/models.py, existing tests/unit/contracts | Existing lifecycle and document storage. At least one contract test source fails AST parsing; collection must be repaired before claiming regression coverage. |
+| Future domains | recursive inventory of backend, Frontend, MobileApp, kriyoconnect-microservices | `backend/apps/` contains many comment-only scaffolds and disabled route entries. Manufacturing, commerce, POS, Studio and industry expansions require individual discovery and implementation; directory names are not evidence of working apps. |
+
+## Operational assessment
+
+Docker Compose variants, Nginx, AWS/Terraform, deployment scripts and GitHub CI/security workflows exist. No infrastructure was provisioned, production service changed, external connector invoked or real transaction executed. Runtime credentials and actual backup restoreability were not inspected. Existing `.env` files are deliberately not reproduced. Availability of configuration files does not establish infrastructure readiness.
+
+Initial parsing found invalid Python in legacy settings/URLs, HR voice assistant, payment scheduling, invoice unlock command, invoice domain test and a contract model test. The invoice and contract test syntax has now been repaired. Compile validation also finds an invalid shared-kernel messaging module in the separate microservices tree. Template files containing generator substitution tokens fail parsing by design; distinguish those from application defects. See inventory parse_error fields for exact lines.
+
+## Validation limits
+
+Batch 0 targeted validation passed 29 PostgreSQL tests. Batch 3 repaired the vendor import and completed the full backend behavioral before-run: 872 collected with no collection errors, 688 passed, 168 failed, 15 setup errors and 1 skipped. Batch 4's focused PostgreSQL run passes 65 tests, including actual posting/period concurrency. These runs synchronize schema without historical migrations; migration-backed and browser validation remain incomplete. SQLite cannot certify PostgreSQL financial precision or locking. Broad module classifications remain provisional. Current full before/after results and release gates are maintained in IMPLEMENTATION_PROGRESS.md and TEST_BASELINE.md.

@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@mui/material";
 import { useLanguage } from "@/components/language-provider";
 import { IdentityAlert } from "@/features/auth/identity-frame";
+import { MyPrivacyRequests } from "@/components/my-privacy-requests";
 import {
   passkeyCeremony,
   RecoveryCodes,
@@ -17,6 +18,7 @@ import {
 } from "@/features/auth/workspace-verification";
 import {
   accessToken,
+  apiFetch,
   activeBranchId,
   applyIdentity,
   workspaceKey,
@@ -91,6 +93,26 @@ export default function AccountSecurityPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function downloadPrivacyExport() {
+    await perform(async () => {
+      const response = await apiFetch("/auth/privacy-export", {
+        cache: "no-store",
+      });
+      if (!response.ok)
+        throw new Error(
+          t(
+            "Could not export your data. Select an accessible workspace and try again.",
+          ),
+        );
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "my-workspace-privacy-data.json";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
   }
 
   async function accept(result: VerifiedWorkspace) {
@@ -378,6 +400,18 @@ export default function AccountSecurityPage() {
       ) : (
         !error && <p role="status">{t("Loading account security…")}</p>
       )}
+      <section className={panel}>
+        <h2 className="text-lg font-semibold">{t("Privacy export")}</h2>
+        <p>
+          {t(
+            "Download your profile, membership and consent records for the selected workspace.",
+          )}
+        </p>
+        <Button disabled={busy} onClick={() => void downloadPrivacyExport()}>
+          {t("Download my workspace privacy data")}
+        </Button>
+        <MyPrivacyRequests />
+      </section>
     </div>
   );
 }

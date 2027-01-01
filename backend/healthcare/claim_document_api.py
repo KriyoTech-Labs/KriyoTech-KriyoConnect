@@ -57,4 +57,6 @@ class ClaimDocumentDownload(ClaimAPI):
             raise NotFound("The private evidence file is unavailable.") from None
         AuditLog.objects.create(tenant=request.tenant, branch=claim.policy.branch, actor=request.user,
             action="healthcare.claim.document_downloaded", object_type="claim_document", object_id=str(row.pk))
-        return private_headers(FileResponse(source, as_attachment=True, filename=row.filename, content_type="application/octet-stream"))
+        result = FileResponse(source, as_attachment=True, filename=row.filename, content_type="application/octet-stream")
+        result["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        return private_headers(result)

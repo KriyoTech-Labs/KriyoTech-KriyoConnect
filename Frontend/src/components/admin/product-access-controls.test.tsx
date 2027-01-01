@@ -38,18 +38,33 @@ it("grants a KriyoHR trial to the selected company and updates access", async ()
   vi.mocked(apiFetch).mockResolvedValueOnce(Response.json({ status: "TRIAL" }));
   render(
     <AdminIdentityContext.Provider value={identity}>
-      <ProductAccessControls companyId="company-1" summary={{ products }} onSaved={onSaved} />
+      <ProductAccessControls
+        companyId="company-1"
+        summary={{ products }}
+        onSaved={onSaved}
+      />
     </AdminIdentityContext.Provider>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Grant a KriyoHR trial to activate" }));
-  fireEvent.change(screen.getByLabelText("Grant reason"), { target: { value: "Approved HR pilot" } });
-  fireEvent.click(screen.getByRole("button", { name: "Grant KriyoHR Trial" }));
-  await waitFor(() => expect(onSaved).toHaveBeenCalledWith({
-    ...products, kriyohr: { enabled: true, source: "product_subscription" },
-  }));
-  expect(apiFetch).toHaveBeenCalledWith("/admin/companies/company-1/products/kriyohr/trial", {
-    method: "POST", body: JSON.stringify({ trial_days: 14, reason: "Approved HR pilot" }),
+  fireEvent.click(
+    screen.getByRole("button", { name: "Grant a KriyoHR trial to activate" }),
+  );
+  fireEvent.change(screen.getByLabelText("Grant reason"), {
+    target: { value: "Approved HR pilot" },
   });
+  fireEvent.click(screen.getByRole("button", { name: "Grant KriyoHR Trial" }));
+  await waitFor(() =>
+    expect(onSaved).toHaveBeenCalledWith({
+      ...products,
+      kriyohr: { enabled: true, source: "product_subscription" },
+    }),
+  );
+  expect(apiFetch).toHaveBeenCalledWith(
+    "/admin/companies/company-1/products/kriyohr/trial",
+    {
+      method: "POST",
+      body: JSON.stringify({ trial_days: 14, reason: "Approved HR pilot" }),
+    },
+  );
 });
 
 it("updates an individual plan switch and keeps the other products enabled", async () => {
@@ -116,7 +131,7 @@ it("lets a company return a product override to its subscription plan", async ()
   );
 });
 
-it("summarizes the current subscription and all seven products, then reflects a saved override", async () => {
+it("summarizes the current subscription and all eight products, then reflects a saved override", async () => {
   const products: ProductAccess = {
     ...defaults,
     kriyobill: { enabled: true, source: "plan" },
@@ -169,12 +184,21 @@ it("summarizes the current subscription and all seven products, then reflects a 
     await screen.findByRole("heading", { name: "Activity timeline" }),
   ).toBeTruthy();
   expect(screen.getByText("Owner accepted workspace invitation")).toBeTruthy();
-  expect(summary.getAllByRole("listitem")).toHaveLength(7);
+  expect(summary.getAllByRole("listitem")).toHaveLength(8);
   const row = (name: string) => within(summary.getByText(name).closest("li")!);
   expect(row("KriyoBill").getByText("Subscription plan")).toBeTruthy();
   expect(row("KriyoRoute").getByText("Company override")).toBeTruthy();
   expect(row("KriyoVerify").getByText("Platform default")).toBeTruthy();
-  expect(row("KriyoCRM").getByText("Manage access in the product dashboard")).toBeTruthy();
+  expect(
+    row("KriyoCRM")
+      .getByRole("link", { name: "Assign plan / manage access" })
+      .getAttribute("href"),
+  ).toBe("/admin-console/crm-dashboard?tenant=company-1");
+  expect(
+    row("KriyoHealth")
+      .getByRole("link", { name: "Assign plan / manage access" })
+      .getAttribute("href"),
+  ).toBe("/admin-console/healthcare-dashboard?tenant=company-1");
   expect(apiFetch).toHaveBeenCalledTimes(1);
   fireEvent.change(row("KriyoBill").getByRole("combobox"), {
     target: { value: "false" },

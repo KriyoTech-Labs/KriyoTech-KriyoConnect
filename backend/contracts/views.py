@@ -471,7 +471,7 @@ class ContractViewSet(viewsets.ViewSet):
 
     # ── AI Assistant Query ─────────────────────────────────────────────
     
-    @action(methods=["post"], url_path="assistant/query")
+    @action(detail=False, methods=["post"], url_path="assistant/query")
     def contract_assistant_query(self, request):
         """Query the AI contract assistant."""
         query = request.data.get("query", "")

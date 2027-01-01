@@ -224,3 +224,53 @@ def test_crm_endpoint_requires_its_included_product_feature(
     request = SimpleNamespace(subscription=None, tenant=tenant, method="GET")
     enforce_product_access(request, path, read_only=True)
     assert request.kriyo_product_access["kriyocrm"]["enabled"] is True
+
+
+@pytest.mark.parametrize("product", ["healthcare", "kriyocrm"])
+def test_product_trial_preserves_paid_grace_and_resets_expired_billing_cycle(standalone_workspace, product):
+    admin, _, tenant, _ = standalone_workspace
+    key = "healthcare" if product == "healthcare" else "lead_management"
+    feature_for(product, key, "Included feature")
+    KriyoProductPrice.objects.create(
+        product=product, active=True,
+        plan_catalog=[plan_payload("starter", "Starter", [key])],
+    )
+    subscription = KriyoProductSubscription.objects.create(
+        tenant=tenant, product=product, status="GRACE_PERIOD", billing_cycle="ANNUAL",
+        grace_ends_at=timezone.now() + timedelta(days=3),
+    )
+    url = f"/api/v1/admin/companies/{tenant.pk}/products/{product}/trial"
+    payload = {"plan_code": "starter", "trial_days": 14, "reason": "Approved new product pilot"}
+    assert admin.post(url, payload, format="json").status_code == 409
+    subscription.refresh_from_db()
+    assert subscription.status == "GRACE_PERIOD"
+    subscription.grace_ends_at = timezone.now() - timedelta(days=1)
+    subscription.save(update_fields=["grace_ends_at"])
+    granted = admin.post(url, payload, format="json")
+    assert granted.status_code == 200, granted.data
+    subscription.refresh_from_db()
+    assert subscription.billing_cycle == "MONTHLY"
+    assert subscription.price_amount == 10000
+    assert subscription.grace_ends_at is None
+
+
+@pytest.mark.parametrize("product,other", [("healthcare", "kriyocrm"), ("kriyocrm", "healthcare")])
+def test_product_catalog_rejects_other_product_features_and_inactive_assignment(standalone_workspace, product, other):
+    admin, _, tenant, _ = standalone_workspace
+    other_key = "lead_management" if other == "kriyocrm" else "healthcare"
+    feature_for(other, other_key, "Other product feature")
+    url = f"/api/v1/admin/products/{product}/pricing"
+    rejected = admin.patch(url, {
+        "active": True, "plans": [plan_payload("starter", "Starter", [other_key])],
+        "reason": "Reject cross product feature assignment",
+    }, format="json")
+    assert rejected.status_code == 400, rejected.data
+    assert not KriyoProductPrice.objects.filter(product=product).exists()
+    KriyoProductPrice.objects.create(
+        product=product, active=False, plan_catalog=[plan_payload("starter", "Starter", [])],
+    )
+    rejected = admin.post(f"/api/v1/admin/companies/{tenant.pk}/products/{product}/trial", {
+        "plan_code": "starter", "trial_days": 14, "reason": "Reject inactive product assignment",
+    }, format="json")
+    assert rejected.status_code == 400, rejected.data
+    assert not KriyoProductSubscription.objects.filter(tenant=tenant, product=product).exists()

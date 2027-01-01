@@ -130,8 +130,9 @@ const states = [
 ];
 export default function CompanyDetailPage() {
   const { t } = useLanguage();
-  const { confirm } = useDialogs();
-  const isSuperAdmin = useAdminIdentity()?.role === "SUPER_ADMIN";
+  const { confirm, input } = useDialogs();
+  const staff = useAdminIdentity();
+  const isSuperAdmin = staff?.role === "SUPER_ADMIN";
   const params = useParams<{
     tenantId: string;
   }>();
@@ -306,11 +307,13 @@ export default function CompanyDetailPage() {
     changes: { role?: string; active?: boolean },
   ) {
     const adminReason =
-      window
-        .prompt(
+      (
+        await input(
           "Enter a reason for this member access change (at least 8 characters):",
+          "",
+          { title: "Change member access", confirmLabel: "Update access" },
         )
-        ?.trim() || "";
+      )?.trim() || "";
     if (adminReason.length < 8) return;
     const response = await apiFetch(
       `/admin/companies/${tenantId}/members/${memberId}`,
@@ -337,11 +340,17 @@ export default function CompanyDetailPage() {
     )
       return;
     const adminReason =
-      window
-        .prompt(
+      (
+        await input(
           "Enter a reason for the ownership transfer (at least 8 characters):",
+          "",
+          {
+            title: "Transfer ownership",
+            confirmLabel: "Transfer",
+            cancelLabel: "Cancel",
+          },
         )
-        ?.trim() || "";
+      )?.trim() || "";
     if (adminReason.length < 8) return;
     const response = await apiFetch(
       `/admin/companies/${tenantId}/ownership/transfer`,
@@ -360,11 +369,13 @@ export default function CompanyDetailPage() {
   }
   async function recoverMember(memberId: string) {
     const adminReason =
-      window
-        .prompt(
+      (
+        await input(
           "Enter a reason for sending account recovery (at least 8 characters):",
+          "",
+          { title: "Recover member account", confirmLabel: "Send recovery" },
         )
-        ?.trim() || "";
+      )?.trim() || "";
     if (adminReason.length < 8) return;
     const response = await apiFetch(
       `/admin/companies/${tenantId}/members/${memberId}/recover`,
@@ -431,6 +442,14 @@ export default function CompanyDetailPage() {
             {data.company.owner_email || t("pending")}
           </UiText>
         </UiBox>
+        {staff?.capabilities?.includes("organizations.read") && (
+          <Link
+            href={`/admin-console/tools/organization?organization=${encodeURIComponent(tenantId)}`}
+            className="text-sm font-semibold text-forest"
+          >
+            {t("Manage company lifecycle")}
+          </Link>
+        )}
         {!isSuperAdmin && (
           <UiBox className="rounded-xl border border-line bg-white px-4 py-3 text-sm">
             <UiText className="text-xs text-slate-500">
@@ -599,7 +618,7 @@ export default function CompanyDetailPage() {
         </UiBox>
         <UiText className="mt-1 text-xs text-slate-500">
           {t(
-            "Progress is calculated from workspace activity and refreshes when this record is reloaded. The sample targets follow the pilot checklist.",
+            "Progress counts actual workspace activity. Each checklist item completes when at least one qualifying record exists.",
           )}
         </UiText>
         <UiBox className="mt-3 grid gap-2 md:grid-cols-2">

@@ -1,0 +1,237 @@
+{
+  "collected": 44,
+  "exit_code": 1,
+  "database": "isolated PostgreSQL",
+  "test_database": "test_erp_reporting_ff5df65d1910",
+  "migrations": false,
+  "results": [
+    {
+      "nodeid": "fleet/test_gps_providers.py::test_fuel_monitoring_is_truck_scoped_and_works_without_an_active_trip",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_gps_providers.py::test_traccar_fuel_uses_tank_readings_without_affecting_gps",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_gps_providers.py::test_signed_provider_event_is_idempotent_and_updates_latest_location",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_gps_providers.py::test_late_provider_sample_is_kept_without_regressing_latest",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_gps_providers.py::test_provider_signature_and_assignment_fail_closed",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_gps_providers.py::test_location_retention_deletes_expired_rows_in_bounded_batches",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_gps_providers.py::test_engine_idle_requires_consecutive_ignition_on_and_low_speed_tracker_samples",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_gps_providers.py::test_tracker_ignition_value_must_be_json_boolean",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_gps_providers.py::test_traccar_forwarding_uses_device_identifier_and_updates_live_tracking",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_trip_report_groups_approved_financials_by_directional_route",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_operating_kpis_count_approved_costs_merge_downtime_and_scope_branch",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_operating_kpis_show_insufficient_data_for_empty_scope",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_operating_kpi_targets_are_shared_scoped_validated_and_versioned",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_background_kpi_alerts_deduplicate_until_recovery_and_respect_branch_access",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_exception_review_rejects_foreign_assignment_stale_decision_and_keeps_history",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_trip_edit_cannot_reassign_a_resource_used_by_an_active_trip",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_portal_is_scoped_revocable_and_hides_driver_and_gps",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "shipment_portal.py:132",
+      "failure_type": "NameError"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_detention_terms_are_snapshotted_and_billing_is_idempotent",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_return_load_booking_blocks_double_assignment_and_preserves_cancelled_history",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_customer_notice_deduplication_and_unknown_send_is_not_retried",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_route_missing_configuration_and_stubbed_google_response",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_fresh_gps_and_stop_milestones_queue_new_eta_without_repeating_processed_inputs",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_control_tower_and_notifications_use_same_fresh_eta_and_overdue_status",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_route_provider_budget_and_failure_circuit",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_route_provider_budget_stops_additional_calls",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_open_breakdown_blocks_assignment_and_return_to_service_unblocks",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_vehicle_type_and_capacity_conversion",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_whatsapp_webhook_requires_signature_and_does_not_regress_delivery",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_assigned_reviewer_can_review_and_changed_evidence_reopens_closed_case",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_contextual_fuel_signal_requires_matching_vehicle_lane_and_load_history",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_revenue_review_distinguishes_partial_collection_from_confirmed_bank_reconciliation",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_real_exception_evidence_collection_is_idempotent_and_assigns_an_owner",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_stop_detection_persists_continuous_accurate_samples",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_delivery_customer_notices.py::test_customer_notices_scoped_to_dispatched_order_deduplicated_and_updated",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "shipment_portal.py:132",
+      "failure_type": "NameError"
+    },
+    {
+      "nodeid": "fleet/test_delivery_customer_notices.py::test_unsubscribe_revokes_only_selected_order_and_cancels_queued_notices",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "shipment_portal.py:132",
+      "failure_type": "NameError"
+    },
+    {
+      "nodeid": "fleet/test_delivery_customer_notices.py::test_direct_shipments_send_the_initial_redelivery_window",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "shipment_portal.py:132",
+      "failure_type": "NameError"
+    },
+    {
+      "nodeid": "fleet/test_lorry_receipts.py::test_lorry_receipt_issue_assigns_tenant_scoped_numbers_and_links_trip",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_lorry_receipts.py::test_lorry_receipt_rejects_cross_tenant_order_and_driver_cannot_issue",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_lorry_receipts.py::test_lorry_receipt_cancellation_requires_reason_and_is_audited",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_lorry_receipts.py::test_lorry_receipt_pdf_download",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_lorry_receipts.py::test_pod_verification_workflow",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_lorry_receipts.py::test_eway_bill_generation_not_configured",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_lorry_receipts.py::test_eway_bill_generation_mock_success",
+      "phase": "call",
+      "outcome": "passed"
+    },
+    {
+      "nodeid": "fleet/test_operations.py::test_return_booking_target_uses_a_minimum_and_accepts_equality",
+      "phase": "call",
+      "outcome": "passed"
+    }
+  ]
+}

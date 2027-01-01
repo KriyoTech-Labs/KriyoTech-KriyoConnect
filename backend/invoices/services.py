@@ -3,6 +3,7 @@
 Coordinates reconciliation across internal, bank, GST, and TDS domains.
 """
 
+from decimal import Decimal
 from django.utils import timezone
 
 from invoices.models import UnifiedReconciliation
@@ -29,26 +30,15 @@ class ReconciliationCoordinator:
             'tds': ReconciliationCoordinator._reconcile_tds(invoice),
         }
 
-        # Create or update unified reconciliation record
-        try:
-            uni_rec, created = UnifiedReconciliation.objects.get_or_create(
-                tenant=invoice.tenant,
-                invoice=invoice,
-                defaults={
-                    'reconciliation_type': UnifiedReconciliation.ReconciliationType.INTERNAL,
-                    'status': 'COMPLETED' if results['internal']['status'] == 'completed' else 'PENDING',
-                }
-            )
-            # Update status fields from all domains
-            uni_rec.bank_match_status = results['bank']['status']
-            uni_rec.gst_match_status = results['gst']['status']
-            uni_rec.tds_match_status = results['tds']['status']
-            uni_rec.internal_difference = results['internal']['difference']
-            uni_rec.status = results['internal']['status']
-            uni_rec.save()
-        except Exception:
-            # Unified reconciliation record is optional; don't block pipeline
-            pass
+        # This row summarizes INTERNAL reconciliation only. Other domains remain
+        # separate evidence and cannot be represented by transient model attributes.
+        completed = results['internal']['status'] == 'completed'
+        UnifiedReconciliation.objects.update_or_create(
+            tenant=invoice.tenant, invoice=invoice,
+            defaults={'reconciliation_type': UnifiedReconciliation.ReconciliationType.INTERNAL,
+                      'status': 'COMPLETED' if completed else 'DISCREPANCY',
+                      'resolved_at': timezone.now() if completed else None},
+        )
 
         return results
 
@@ -63,7 +53,7 @@ class ReconciliationCoordinator:
         difference = calculated - invoice.invoice_total
         abs_diff = abs(difference)
 
-        if abs_diff <= 0.02:
+        if abs_diff <= Decimal('0.02'):
             status = 'completed'
             suggestions = ['Invoice totals are reconciled within tolerance']
         elif invoice.status in {'APPROVED', 'PAYMENT_READY', 'EXPORTED'} and invoice.financial_locked_at:
@@ -84,71 +74,36 @@ class ReconciliationCoordinator:
 
     @staticmethod
     def _reconcile_bank(invoice):
-        """Check bank reconciliation status for the invoice.
+        """Read invoice allocations backed by reconciled bank evidence, never tax profiles."""
+        from django.db.models import Sum
+        from payments.models import PaymentAllocation
+        from phase3.models import BankTransaction
 
-        Looks for matching bank transactions and payments linked to the invoice's vendor.
-        """
-        suggestions = ['Review bank statements and payment records']
-        try:
-            # Import fleet models for bank reconciliation
-            from fleet.models import TDSReconciliation, VendorTDSProfile
-
-            # Try to find TDS reconciliation records for this vendor
-            # Check if vendor has a TDS profile
-            try:
-                vendor_tds_profile = VendorTDSProfile.objects.get(tenant=invoice.tenant, vendor=invoice.vendor)
-                # Get the latest TDS reconciliation for this vendor profile
-                tds_rec = TDSReconciliation.objects.filter(
-                    tenant=invoice.tenant,
-                    vendor_tds_profile=vendor_tds_profile
-                ).order_by('-created_at').first()
-
-                if tds_rec:
-                    status = tds_rec.status
-                    # Map fleet TDS status to reconciliation status
-                    status_map = {
-                        'MATCHED': 'completed',
-                        'PARTIAL': 'needs_attention',
-                        'MISMATCH': 'needs_attention',
-                        'MISSING_IN_BOOKS': 'needs_attention',
-                        'MISSING_IN_26AS': 'needs_attention',
-                        'PENDING': 'pending',
-                    }
-                    resolved_status = status_map.get(status, 'unknown')
-                    suggestions = [f'TDS reconciliation: {status_map.get(status, status)}']
-                    return {
-                        'status': resolved_status,
-                        'suggestions': suggestions,
-                        'tds_profile': str(vendor_tds_profile.pk) if vendor_tds_profile else None,
-                    }
-                else:
-                    # No TDS reconciliation records found yet
-                    suggestions = ['No TDS reconciliation records found for this vendor']
-                    return {
-                        'status': 'pending',
-                        'suggestions': suggestions,
-                    }
-            except Exception:
-                # Vendor may not have TDS profile set up yet
-                suggestions = ['Vendor TDS profile not configured']
-                return {
-                    'status': 'pending',
-                    'suggestions': suggestions,
-                }
-
-        except ImportError:
-            # Fleet models not available - fallback to placeholder
-            suggestions = ['Review bank statements and payment records']
-            return {
-                'status': 'unknown',
-                'suggestions': suggestions,
-            }
-        except Exception as e:
-            return {
-                'status': 'error',
-                'suggestions': ['Unable to check bank reconciliation'],
-                'error': str(e),
-            }
+        allocations = PaymentAllocation.objects.filter(
+            tenant_id=invoice.tenant_id, branch_id=invoice.branch_id, invoice=invoice,
+            payment__tenant_id=invoice.tenant_id, payment__branch_id=invoice.branch_id,
+            payment__vendor_id=invoice.vendor_id, payment__cancelled_at__isnull=True,
+        ).select_related('payment')
+        confirmed = Decimal('0')
+        for allocation in allocations:
+            payment = allocation.payment
+            allocated = PaymentAllocation.objects.filter(payment=payment).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+            if allocated > payment.amount:
+                continue
+            evidence = BankTransaction.objects.filter(
+                tenant_id=invoice.tenant_id, branch_id=invoice.branch_id,
+                statement__tenant_id=invoice.tenant_id, statement__branch_id=invoice.branch_id,
+                payment=payment, status=BankTransaction.Status.RECONCILED,
+                reconciled_at__isnull=False, reviewed_by__isnull=False,
+            )
+            if evidence.count() == 1 and abs(evidence.get().amount) == payment.amount:
+                confirmed += allocation.amount
+        completed = invoice.invoice_total > 0 and abs(confirmed - invoice.invoice_total) <= Decimal('0.02')
+        return {
+            'status': 'completed' if completed else 'needs_attention' if confirmed else 'pending',
+            'suggestions': ['Allocated payments have reconciled bank evidence'] if completed else ['Review bank statements and invoice payment allocations'],
+            'confirmed_amount': str(confirmed),
+        }
 
     @staticmethod
     def _reconcile_gst(invoice):

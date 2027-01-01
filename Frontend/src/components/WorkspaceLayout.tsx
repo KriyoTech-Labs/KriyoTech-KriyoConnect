@@ -312,7 +312,8 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   const compact = useMediaQuery((whiteLabelTheme) =>
     whiteLabelTheme.breakpoints.down("md"),
   );
-  const [workspaceSidebarCollapsed, setWorkspaceSidebarCollapsed] = useState(false);
+  const [workspaceSidebarCollapsed, setWorkspaceSidebarCollapsed] =
+    useState(false);
   const [crmSidebarCollapsed, setCrmSidebarCollapsed] = useState(true);
   const sidebarCollapsed =
     desktop && (isCrm ? crmSidebarCollapsed : workspaceSidebarCollapsed);
@@ -327,7 +328,10 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   const hidden =
     publicIdentityPath(pathname) ||
     pathname === "/integrations/gmail/callback" ||
-    pathname.startsWith("/admin-console");
+    pathname === "/organization-approvals" ||
+    pathname.startsWith("/admin-console") ||
+    pathname === "/super-admin" ||
+    pathname.startsWith("/super-admin/");
 
   useEffect(() => {
     setSavedWorkspaceKey(workspaceKey());
@@ -475,7 +479,9 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   }
 
   function toggleSidebar() {
-    const setCollapsed = isCrm ? setCrmSidebarCollapsed : setWorkspaceSidebarCollapsed;
+    const setCollapsed = isCrm
+      ? setCrmSidebarCollapsed
+      : setWorkspaceSidebarCollapsed;
     setCollapsed((collapsed) => !collapsed);
   }
 

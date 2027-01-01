@@ -1,6 +1,6 @@
 import uuid
 
-from django.db import models
+from django.db import models, transaction
 
 from accounts.models import User
 from tenants.models import Tenant
@@ -23,3 +23,14 @@ class Document(models.Model):
     size_bytes = models.PositiveBigIntegerField()
     uploaded_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        Tenant.objects.select_for_update().get(pk=self.tenant_id)
+        from admin_console.platform_subscriptions import enforce_resource_budget, tracked_storage_bytes
+        if self._state.adding or not type(self).objects.filter(pk=self.pk, tenant_id=self.tenant_id, size_bytes=self.size_bytes).exists():
+            enforce_resource_budget(self.tenant_id, 'storage_bytes', tracked_storage_bytes(self.tenant_id, exclude=self.pk)+self.size_bytes)
+        if self._state.adding:
+            from admin_console.platform_subscriptions import meter_operation
+            meter_operation(self.tenant_id, 'documents', self.pk, 1)
+        return super().save(*args, **kwargs)

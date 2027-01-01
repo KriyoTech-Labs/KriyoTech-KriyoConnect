@@ -890,7 +890,7 @@ def test_vendor_portal_invite_upload_and_supplier_question_are_vendor_scoped(fin
     upload = SimpleUploadedFile('invoice.png', png, content_type='image/png')
     submitted = public.post(
         f'/api/v1/vendor-portal/access/{token}',
-        {'file': upload, 'invoice_number': 'VEND-100', 'invoice_date': '2026-10-18', 'invoice_total': '420.50'},
+        {'file': upload, 'invoice_number': 'VEND-100', 'invoice_date': '2026-10-18', 'taxable_total': '400.00', 'gst_total': '30.50', 'tds_total': '10.00', 'invoice_total': '420.50'},
         format='multipart',
     )
     assert submitted.status_code == HTTPStatus.CREATED, submitted.data
@@ -951,7 +951,7 @@ def test_ai_review_requires_workspace_enablement_and_human_review(monkeypatch, f
     tenant, _, client = finance_client
     monkeypatch.setenv('NVIDIA_API_KEY', 'unit-test-nvidia-key')
     invoice = Invoice.objects.create(
-        tenant=tenant, invoice_number='AI-1', invoice_total='250', status=Invoice.Status.APPROVAL_PENDING
+        tenant=tenant, invoice_number='AI-1', taxable_total='250', invoice_total='250', status=Invoice.Status.APPROVAL_PENDING
     )
     path = '/api/v1/ai-review/suggestions'
     off = client.post(
@@ -1086,7 +1086,7 @@ def test_api_key_is_hashed_tenant_scoped_and_revocable(finance_client):
     assert created.status_code == HTTPStatus.CREATED
     key = TenantAPIKey.objects.get(id=created.data['id'])
     assert key.secret_hash != created.data['token'] and key.prefix in created.data['token']
-    Invoice.objects.create(tenant=tenant, invoice_number='EXTERNAL-1', invoice_total='50')
+    Invoice.objects.create(tenant=tenant, invoice_number='EXTERNAL-1', taxable_total='50', invoice_total='50')
     external = APIClient().get('/api/v1/external/invoices', HTTP_AUTHORIZATION=f'Bearer {created.data["token"]}')
     assert external.status_code == HTTPStatus.OK and len(external.data['results']) == 1
     client.patch(f'/api/v1/api-keys/{key.id}', {}, format='json', HTTP_X_WORKSPACE=tenant.workspace_key)
@@ -1107,7 +1107,7 @@ def test_existing_api_keys_and_vendor_links_follow_workspace_lifecycle_and_branc
     )
     assert key_response.status_code == HTTPStatus.CREATED
     TenantAPIKey.objects.get(id=key_response.data['id'])
-    invoice = Invoice.objects.create(tenant=tenant, invoice_number='LIFECYCLE-1', invoice_total='15')
+    invoice = Invoice.objects.create(tenant=tenant, invoice_number='LIFECYCLE-1', taxable_total='15', invoice_total='15')
     plan = Plan.objects.create(name='Lifecycle plan', slug='lifecycle-plan')
     api_feature, _ = Feature.objects.get_or_create(key='api_access', defaults={'name': 'Public API'})
     PlanFeature.objects.create(plan=plan, feature=api_feature, enabled=True)
@@ -1190,7 +1190,7 @@ def test_webhook_secret_is_encrypted_and_invoice_event_is_queued(monkeypatch, fi
     endpoint = WebhookEndpoint.objects.get(id=created.data['id'])
     assert created.data['secret'] not in endpoint.encrypted_secret
     assert services.decrypt_signing_secret(endpoint) == created.data['secret']
-    Invoice.objects.create(tenant=tenant, invoice_number='HOOK-1', invoice_total='25.00')
+    Invoice.objects.create(tenant=tenant, invoice_number='HOOK-1', taxable_total='25.00', invoice_total='25.00')
     assert services.queue_webhook_event(tenant, 'invoice.created', {'invoice_number': 'HOOK-1'}) == 1
     delivery = WebhookDelivery.objects.get(endpoint=endpoint, event_type='invoice.created')
     assert delivery.payload['data']['invoice_number'] == 'HOOK-1' and delivery.status == 'QUEUED'
@@ -1822,28 +1822,65 @@ def test_google_signin_state_is_single_use_and_workspace_scoped(monkeypatch, fin
     from rest_framework_simplejwt.tokens import AccessToken
 
     tenant, user, _ = finance_client
-    started = APIClient().get(f'/api/v1/auth/oauth/google/start?workspace={tenant.workspace_key}')
+    verifier = 'test-native-verifier-' + 'a' * 43
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
+    def start(workspace):
+        return APIClient().get('/api/v1/auth/oauth/google/start', {
+            'workspace': workspace, 'return_uri': 'kriyopay://oauth', 'code_challenge': challenge,
+        })
+    started = start(tenant.workspace_key)
     assert started.status_code == HTTPStatus.OK, started.data
     params = parse_qs(urlparse(started.data['authorization_url']).query)
     assert params['redirect_uri'][0] == 'http://localhost:8000/api/v1/auth/oauth/google/callback/'
     assert params['scope'][0] == 'openid email profile'
     monkeypatch.setattr('phase3.views.exchange_signin_code', lambda code: {'access_token': 'id-check-token'})
-    monkeypatch.setattr(
-        'phase3.views.get_google_profile', lambda token: {'subject': 'google-user-1', 'email': user.email}
-    )
-    callback = APIClient().get(f'/api/v1/auth/oauth/google/callback/?code=single-use&state={params["state"][0]}')
+    monkeypatch.setattr('phase3.views.get_google_profile', lambda token: {'subject': 'google-user-1', 'email': user.email})
+    callback = APIClient().get('/api/v1/auth/oauth/google/callback/', {'code': 'single-use', 'state': params['state'][0]})
     assert callback.status_code == HTTPStatus.FOUND
-    fragment = parse_qs(urlsplit(callback['Location']).fragment)
-    assert fragment['workspace'] == [tenant.workspace_key]
-    assert AccessToken(fragment['access'][0])['user_id'] == str(user.id)
-    replay = APIClient().get(f'/api/v1/auth/oauth/google/callback/?code=single-use&state={params["state"][0]}')
+    assert not urlsplit(callback['Location']).fragment
+    handoff = parse_qs(urlsplit(callback['Location']).query)['handoff'][0]
+    exchange_url = '/api/v1/auth/oauth/mobile/exchange'
+    payload = {'handoff': handoff, 'code_verifier': verifier}
+    wrong = APIClient().post(exchange_url, {**payload, 'code_verifier': 'wrong-' + 'b' * 43}, format='json')
+    assert wrong.status_code == HTTPStatus.BAD_REQUEST
+    exchanged = APIClient().post(exchange_url, payload, format='json')
+    assert exchanged.status_code == HTTPStatus.OK, exchanged.data
+    assert exchanged.data['workspace'] == tenant.workspace_key
+    assert AccessToken(exchanged.data['access'])['user_id'] == str(user.id)
+    assert APIClient().post(exchange_url, payload, format='json').status_code == HTTPStatus.BAD_REQUEST
+    replay = APIClient().get('/api/v1/auth/oauth/google/callback/', {'code': 'single-use', 'state': params['state'][0]})
     assert 'google_error=authorization_expired' in replay['Location']
     isolated = Tenant.objects.create(name='Isolated Google workspace', workspace_key='isolated-google')
-    other_start = APIClient().get(f'/api/v1/auth/oauth/google/start?workspace={isolated.workspace_key}')
-    other_state = parse_qs(urlparse(other_start.data['authorization_url']).query)['state'][0]
-    other_callback = APIClient().get(
-        f'/api/v1/auth/oauth/google/callback/?code=other-workspace-code&state={other_state}'
-    )
+    other_state = parse_qs(urlparse(start(isolated.workspace_key).data['authorization_url']).query)['state'][0]
+    other_callback = APIClient().get('/api/v1/auth/oauth/google/callback/', {'code': 'other', 'state': other_state})
     assert 'google_error=workspace_access_denied' in other_callback['Location']
-    denied_start = APIClient().get('/api/v1/auth/oauth/google/start?workspace=missing-workspace')
-    assert denied_start.status_code == HTTPStatus.BAD_REQUEST
+    assert APIClient().get('/api/v1/auth/oauth/google/start', {'workspace': tenant.workspace_key}).status_code == HTTPStatus.BAD_REQUEST
+    missing = start('missing-workspace')
+    missing_state = parse_qs(urlparse(missing.data['authorization_url']).query)['state'][0]
+    denied = APIClient().get('/api/v1/auth/oauth/google/callback/', {'code': 'missing', 'state': missing_state})
+    assert 'google_error=authorization_expired' in denied['Location']
+
+
+@pytest.mark.parametrize('override', [
+    {'taxable_total': None},
+    {'taxable_total': '399.00'},
+    {'invoice_total': 'NaN'},
+    {'invoice_total': '10000000000000000.00'},
+    {'gst_total': '-1.00'},
+])
+def test_vendor_portal_rejects_invalid_components_before_storing_documents(finance_client, override):
+    from documents.models import Document
+
+    tenant, user, _ = finance_client
+    vendor = Vendor.objects.create(tenant=tenant, name='Amounts supplier', approved=True)
+    raw = 'portal-amounts-test-token'
+    VendorPortalInvite.objects.create(tenant=tenant, vendor=vendor,
+        token_hash=hashlib.sha256(raw.encode()).hexdigest(), expires_at=timezone.now()+timedelta(days=1), created_by=user)
+    data = {'invoice_number': 'COMPONENTS-1', 'invoice_date': str(date.today()),
+            'taxable_total': '400.00', 'gst_total': '30.50', 'tds_total': '10.00', 'invoice_total': '420.50', **override}
+    data = {key: value for key, value in data.items() if value is not None}
+    data['file'] = SimpleUploadedFile('components.png', b'\x89PNG\r\n\x1a\ncomponents', content_type='image/png')
+    response = APIClient().post(f'/api/v1/vendor-portal/access/{raw}', data, format='multipart')
+    assert response.status_code == 400, response.data
+    assert not Document.objects.filter(tenant=tenant).exists()
+    assert not Invoice.objects.filter(tenant=tenant).exists()

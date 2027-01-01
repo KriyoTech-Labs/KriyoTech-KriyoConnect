@@ -1,6 +1,8 @@
 """API views for the tenant-isolated reconciliation engine."""
 
 from decimal import Decimal, InvalidOperation
+import json
+from django.core.serializers.json import DjangoJSONEncoder
 from uuid import UUID
 
 from django.db import transaction
@@ -105,7 +107,7 @@ def _audit(request, action, instance, metadata=None):
         action=action,
         object_type=type(instance).__name__,
         object_id=str(instance.pk),
-        metadata=metadata or {},
+        metadata=json.loads(json.dumps(metadata or {}, cls=DjangoJSONEncoder)),
     )
 
 

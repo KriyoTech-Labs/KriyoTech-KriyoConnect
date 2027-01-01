@@ -1,7 +1,7 @@
 import uuid
 
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
 
 from tenants.models import Branch, Tenant, default_branch_for
 
@@ -19,7 +19,12 @@ class WhatsAppEndpoint(models.Model):
     active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    @transaction.atomic
     def save(self, *args, **kwargs):
+        if self._state.adding:
+            from admin_console.platform_subscriptions import enforce_resource_budget, integration_connection_count
+            Tenant.objects.select_for_update().get(pk=self.tenant_id)
+            enforce_resource_budget(self.tenant_id, 'integration_connections', integration_connection_count(self.tenant_id)+1)
         if self.branch_id and self.tenant_id:
             branch_tenant_id = Branch.objects.filter(pk=self.branch_id).values_list('tenant_id', flat=True).first()
             if branch_tenant_id != self.tenant_id:

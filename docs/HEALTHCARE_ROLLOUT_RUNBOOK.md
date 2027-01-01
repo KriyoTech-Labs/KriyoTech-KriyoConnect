@@ -1,0 +1,74 @@
+# Healthcare rollout and deferred acceptance
+
+Hospital/Healthcare synthetic API, navigation and browser regression passes are recorded in the progress report, along with a successful clean SQLite migration replay through Healthcare `0020`. Deployment-specific PostgreSQL, integration, recovery, workload and clinical/security acceptance remains pending. New module flags default off. Configuration indicators are not proof of working infrastructure or regulatory compliance.
+
+## Prepare and migrate
+
+Discharge coordination adds migration `0024` after cashless `0023`. Apply it through the normal release procedure, enable the existing Healthcare operations module, configure current clinician/nurse role grants and consent, and schedule the existing Celery beat worker entry `healthcare-discharge-followups`. Confirm monitored coordinator coverage, handover, pending-result ownership and callback response procedures before offering patient check-ins. Care-plan release requires actual clinical discharge and a signed existing chart summary; accounting clearance remains independent. Validate local timezone behavior and PostgreSQL concurrency in the deployment environment. Local synthetic acceptance does not contact patients or certify clinical procedures.
+
+1. Back up the production PostgreSQL database and private contract/claim/clinical objects together. Record application revision, migration state, object versions and secret-key identifiers. Prove restoration in an isolated environment before rollout.
+2. Preserve the ERP encryption key and its recovery procedure. Changing the key without migrating encrypted values makes existing contacts, results and connector credentials unreadable. Never commit credentials or include them in logs.
+3. Configure private storage outside public media using `CONTRACTS_PRIVATE_ROOT`, `CLAIMS_PRIVATE_ROOT` and `CLINICAL_PRIVATE_ROOT`, or validate the existing private S3 storage configuration. Configure the existing HR ClamAV scanner and exercise scanner availability and rejection behavior. Files must remain inaccessible through public media URLs.
+4. Review `python manage.py migrate --plan` on the deployment database. Apply `python manage.py migrate` through normal deployment procedures, including contracts dependencies and Healthcare migrations through `0020_alter_hospitalpatientidentitylink_source_patient_and_more`. The implementation passes generated migrations but did not apply them to production PostgreSQL. Include the [Hospital Management acceptance scenarios](HOSPITAL_MANAGEMENT_ACCEPTANCE.md) before enabling hospital workflows.
+5. Start workers with the updated task registry and Celery beat schedule. Keep advanced, integrations, operations and intelligence disabled until their acceptance checks pass. Grant clinical branch/department roles separately from ERP financial roles.
+
+For SFTP install `backend/requirements-healthcare-connectors.txt` through the deployment dependency process. Configure `HEALTHCARE_SFTP_HOSTS` with exact host:port entries, `HEALTHCARE_SFTP_KNOWN_HOSTS` with pinned trusted keys, and `HEALTHCARE_SFTP_PATH_PREFIXES` with approved read paths. Verify outbound network policy and remote file permissions. HTTP connectors reuse ERP destination validation and bounded read-only requests. Each source needs approved specifications and field mappings; adapter selection alone does not establish interoperability.
+
+## Consolidated acceptance sequence
+
+| Area | Required evidence |
+| --- | --- |
+| Schema | PostgreSQL migration application, constraints, index and upgrade review; backward compatibility with existing ERP services |
+| Finance | Evidence replay/conflict; claim document snapshots; partial/final settlements; independent approvals; payable delegation; immutable journals and posted invoices |
+| Assets/inventory | Activity overlap and duration; work-order invoices; one-time spare attribution; FEFO dispensing; quarantine returns; serial/batch/quantity and concurrent stock checks |
+| Access | Cross-tenant, branch and department denial; inactive membership; revoked clinical grants; current consent; practitioner identity; independent credential and laboratory verification |
+| Administration | Booking/availability concurrency, waitlist, arrivals/no-show, occupied beds, transfer/discharge, current leave conflicts and duty approval |
+| Portal/privacy | Verified account linking, owner-only data, consent withdrawal, verified report release, billing source links, retention holds and contact-only export/deidentification |
+| Integrations | Approved destinations, secret handling, CSV/XLSX limits, HL7 mapping, configured FHIR/DICOM metadata, SFTP host keys, idempotency, retry/dead-letter, independent conflict resolution and access revocation |
+| Automation/reports | Task deduplication, escalation, notification/reminder eligibility, report scheduling, current-scope downloads, CSV/PDF output and history visibility |
+| Browser | Every new route, forms/actions, validation errors, empty states, branch switching, keyboard navigation and narrow viewports |
+| Existing ERP | Reconciliation, finance, warehouse, contracts, notifications and HR regression checks |
+| Deployment | Scanner and storage failure, restore exercise, key recovery, worker retries, concurrency/load measurements, monitoring and alert ownership |
+
+Use the existing backend and frontend test infrastructure after finishing implementation. Add meaningful acceptance coverage for new modules before claiming completion. Prior test results for earlier releases do not validate these additions. Record revision, environment, dataset, commands, failures and fixes in the progress report.
+
+## Reversible rollout and recovery
+
+Disable affected module flags first and pause the new scheduled jobs to stop new writes. Preserve audit history and staged records. Roll back application code only after checking that the older revision tolerates the additive schema; do not blindly reverse data-bearing migrations. If recovery requires restoration, use the approved database/object backup pair, replay only reviewed business evidence, and reconcile journals, stock and payable state before reopening access. No automatic bank or external clinical writes are performed by these additions.
+
+Production approval requires named operational, security/privacy and clinical reviewers, provider interoperability evidence, a successful recovery exercise and an authorized pilot. Jurisdiction-specific retention and consent policies must be supplied by the organization; the configurable administrative contact retention period is not a legal determination.
+
+Patient accounting needs distinct active ERP receivable, cash, bank, revenue, deposit-liability and tax-liability accounts for each branch/department profile. Enter service/package terms and locally authorized tax amounts explicitly. Bank tender records confirmed evidence and does not execute transfers or provide an online checkout. Invoice/transaction approval and cashier reconciliation require a different finance actor.
+
+Blood inventory must be received into quarantine with a unique unit batch/reference. Qualified staff record screening, compatibility and independent release/verification; warehouse staff then use the patient issue reference on the existing ERP stock issue. The shared stock-posting service checks clinical authorization for registered blood stock, rejects unverified/expired/unlabelled issues and repeated unit issues, and requires clinical discard before ERP write-off. Clinical release does not automatically move physical stock. Generic work reminders run every five minutes, deduplicate daily and escalate eligible work administratively after 24 hours; they are not an emergency alarm service.
+
+## Patient front desk rollout
+
+1. Apply Healthcare migration `0021` using the normal controlled production migration procedure. The local acceptance database is disposable SQLite; production PostgreSQL row-lock/concurrency behavior still requires deployment validation.
+2. Enable Healthcare and the operations module. Grant exact branch/department ADMINISTRATOR or RECEPTION access for registration/check-in, PATIENT_SERVICES/RECEPTION/ADMINISTRATOR for conversations, and BILLING plus existing OWNER/FINANCE membership for payment reconciliation and independent receipt posting.
+3. Configure a trusted HTTPS `FRONTEND_BASE_URL`, functioning Django email backend, stable encryption keys and backups. Public patient access is `/portal/healthcare`; staff operations are `/healthcare/frontdesk`. Verify invitation delivery using a controlled patient registration before opening access.
+4. Configure the existing Razorpay transport for the intended merchant and its webhook secret. An organization-wide owner must separately approve that merchant's public key and an authorization reference for hospital patient collections. Platform subscription gateway configuration alone never enables patient checkout. Key rotation requires renewed approval.
+5. Register the signed `payment.captured` callback at `/api/v1/healthcare/frontdesk/payments/webhook`. Checkout supports INR invoices. Captures create one PENDING bank receipt; the existing independent finance approval posts the balanced ERP journal. Uncertain orders are reconciled by their stable attempt reference and verified provider order, rather than duplicated. Active online orders reserve their invoice balance against staff receipts and full credits; captured receipt evidence cannot be cancelled before accounting reconciliation.
+6. Run Celery worker and beat for `healthcare.frontdesk_tasks.send_patient_reminders` every five minutes. Confirm explicit opt-in, current communication/administration consent, generic email content, retry handling and deduplication. Email delivery is at-least-once with stable message IDs; SMTP acceptance is not proof of recipient delivery.
+7. Verify privacy/security retention, staff identity-verification procedures, consent wording, patient support/recovery, provider settlement/refund operations and recovery/load behavior before rollout. This release does not provide government identity verification, SMS, emergency paging, automatic payment refunds or clinical advice.
+8. Run the documented API, TypeScript, frontend access and isolated Chromium acceptance commands in `HEALTHCARE_TEST_PLAN.md`. The fixture-only mailbox/reminder controls and synthetic provider exist only under `healthcare.test_support.browser_settings`; never select those settings for a deployed server.
+
+## Patient flow rollout
+
+Apply Healthcare migration `0022` through the controlled deployment process before exposing `/healthcare/flow`. Keep Healthcare and operations entitlement checks enabled. Assign exact branch/department ADMINISTRATOR grants for queue/display configuration, RECEPTION or ADMINISTRATOR for registration coordination, and PRACTITIONER for the linked HR user's doctor console. The practitioner must have active employment and a current independently verified license. Existing scheduling availability remains authoritative for booking.
+
+Configure a neutral public queue code and room label, then validate routine appointment arrival and daily token numbering. Existing arrival continues without a token when no queue is configured. Paused queues retain waiting visits. Resolve outstanding tokens before closing a queue. Routine transfers stay within the same department; use the existing care-transfer procedure for department changes. Do not use routine token order as medical triage.
+
+Create a 24-hour read-only kiosk link using ROTATE_DISPLAY; only an authorized administrator receives the raw link. Open it on approved waiting-area equipment and verify no patient names, patient/appointment identifiers or clinical priority appear. Credentials remain in memory and are removed from the URL fragment. Rotate/revoke links when devices change and confirm the display clears data on loss of access or connection. Browser polling is every five seconds; deployment cache, network and multi-kiosk load must be validated separately.
+
+Validate one assigned practitioner per active consultation, explicit selection for ambiguous open OPD encounters, separate discharge/billing clearance, and current consent on every read/transition. Reports use measured seconds and sample counts, not predicted waits. Verify exports under the intended staff department grants. Run the API/browser acceptance commands in the test plan and complete PostgreSQL concurrency/recovery validation before rollout.
+
+## Cashless insurance rollout
+
+Apply Healthcare migration `0023` through the controlled deployment process. It creates cashless evidence/workflow records and adds INSURANCE as an available consent purpose; it never grants consent automatically. Record the patient's source authorization before linking coverage. Enable Healthcare, Insurance Claims and operations, then grant exact finance/BILLING branch/department access. Existing private claims storage, encryption keys and the fail-closed upload scanner must be configured and tested.
+
+Verify policies through the existing insurance service and record case coverage limit, source evidence, review expiry and actual service date. Review expiry is distinct from the policy period covering care; actual later remittances may still be reconciled against retained approvals. Cumulative enhancement amounts replace ceilings rather than add twice. Authors/submitters cannot approve their own requests, and another finance user must acknowledge the final payer decision. One insurer allocation per invoice is supported. Already-recorded patient receipts and online-order reservations are checked before final allocation.
+
+Configure the hospital finance profile's bank and receivable accounts before cashless settlement. Use existing claim/tariff validation and independently reconciled remittances; do not create another revenue or patient receipt journal for the same insurer money. Patient collection services reserve insurer responsibility. Short-paid insurer balances require explicit review/appeal, not automatic patient charging. Case cancellation cannot erase submitted claims or settlements; clinical discharge remains a separate authorized workflow.
+
+Run worker and beat for `healthcare.cashless_support.send_cashless_followups`. Confirm current assignee policies, explicit insurance/administration consent, generic in-app content and daily deduplication. Live insurer/TPA transmission remains unconfigured until approved provider specifications, credentials and operational authorization are supplied. Verify PostgreSQL locking, document backup/retention, reconciliation/refund/reversal procedures, volume/performance, staff training and insurer acceptance before production use. Local acceptance uses only synthetic data and is documented in the cashless feature and test guides.

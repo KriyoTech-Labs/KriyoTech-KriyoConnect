@@ -307,7 +307,9 @@ def verify_domain_dns(self, verification_id):
 
     from config.models import DomainVerification
 
-    verification = DomainVerification.objects.select_related('whitelabel').get(pk=verification_id)
+    verification = DomainVerification.objects.select_related('whitelabel__tenant').get(pk=verification_id)
+    if verification.whitelabel.tenant.is_deleted or verification.whitelabel.custom_domain != verification.domain:
+        return False
 
     try:
         if verification.verification_type == 'CNAME':
@@ -316,7 +318,7 @@ def verify_domain_dns(self, verification_id):
         else:
             # TXT record verification
             answers = dns.resolver.resolve(f'_kriyopay-verify.{verification.domain}', 'TXT')
-            verified = any(verification.expected_value in str(r) for r in answers)
+            verified = any(b''.join(r.strings).decode('utf-8') == verification.expected_value for r in answers)
 
         verification.verified = verified
         verification.verified_at = timezone.now() if verified else None
@@ -325,10 +327,16 @@ def verify_domain_dns(self, verification_id):
         verification.save(update_fields=['verified', 'verified_at', 'attempts', 'last_checked'])
 
         if verified:
-            wl = verification.whitelabel
-            wl.domain_verified = True
-            wl.domain_verified_at = timezone.now()
-            wl.save(update_fields=['domain_verified', 'domain_verified_at'])
+            with transaction.atomic():
+                tenant = verification.whitelabel.tenant
+                type(tenant).objects.select_for_update().get(pk=tenant.pk)
+                wl = WhiteLabelConfig.objects.select_for_update().get(pk=verification.whitelabel_id)
+                latest = DomainVerification.objects.filter(whitelabel=wl, domain=wl.custom_domain).order_by('-created_at', '-pk').first()
+                if type(tenant).objects.get(pk=tenant.pk).is_deleted or wl.custom_domain != verification.domain or not latest or latest.pk != verification.pk:
+                    return False
+                wl.domain_verified = True
+                wl.domain_verified_at = timezone.now()
+                wl.save(update_fields=['domain_verified', 'domain_verified_at'])
 
             # Trigger SSL certificate provisioning
             provision_ssl_cert.delay(wl.id)
@@ -438,3 +446,17 @@ def provision_ssl_cert(self, whitelabel_id):
         if self.request.retries < 2:
             raise self.retry(exc=e, countdown=60) from e
         return {'error': str(e), 'domain': domain}
+
+
+from .support_center import escalate_support_tickets  # noqa: E402,F401
+from .platform_notifications import deliver_due_announcements  # noqa: E402,F401
+from .platform_telemetry import expire_platform_activity  # noqa: E402,F401
+from .data_management import purge_expired_platform_exports  # noqa: E402,F401
+from .organization_governance import review_offboarding_retention  # noqa: E402,F401
+from .organization_branding import verify_organization_domain  # noqa: E402,F401
+from .subscription_transitions import apply_due_subscription_cancellations  # noqa: E402,F401
+from .integration_registry import expire_integration_counters  # noqa: E402,F401
+from .support_attachments import purge_expired_support_attachments  # noqa: E402,F401
+from .lifecycle_notifications import deliver_lifecycle_notifications  # noqa: E402,F401
+from .tenant_archive import generate_tenant_archive, purge_expired_tenant_archives  # noqa: F401
+from .archive_restore import assemble_restore_archive, project_restore_archive, purge_expired_archive_restore  # noqa: F401

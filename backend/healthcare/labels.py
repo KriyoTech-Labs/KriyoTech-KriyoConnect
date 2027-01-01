@@ -52,3 +52,22 @@ class LabDocument(AdministrationAPI):
             "rows": [[str(row.pk), row.patient.reference, row.test.name, decrypt(row.encrypted_result).get("result", ""), row.test.unit]], "truncated": False}, "laboratory-result", "pdf")
         audit(request, row, "lab.report_delivered")
         return private_headers(result)
+
+
+class PrivacyExport(AdministrationAPI):
+    def get(self, request, pk):
+        import json
+        from .delivery_models import PatientPrivacyRequest
+        from .administration_api import decrypt
+        from rest_framework.exceptions import ValidationError
+        row = get_object_or_404(clinical_rows(PatientPrivacyRequest, request, {"COMPLIANCE"}), pk=pk, kind="EXPORT", status="COMPLETED")
+        from .delivery_models import HealthcarePatient
+        get_object_or_404(clinical_rows(HealthcarePatient, request, {"COMPLIANCE"}), pk=row.patient_id)
+        if not row.reviewed_by_id:
+            raise ValidationError("Independent compliance review is required.")
+        audit(request, row, "privacy.contact_exported")
+        payload = {"patient_reference": row.patient.reference, "contact_information": decrypt(row.patient.encrypted_details),
+            "scope": "Administrative contact information only; clinical and financial records require separate review.",
+            "request_reference": row.reference}
+        return private_headers(HttpResponse(json.dumps(payload), content_type="application/json",
+            headers={"Content-Disposition": 'attachment; filename="patient-contact-export.json"'}))

@@ -151,7 +151,7 @@ def test_private_documents_versions_download_and_current_access(workspace, setti
     auditor, _ = client_for(tenant, "AUDITOR", branch)
     response = auditor.get(download)
     assert response.status_code == 200
-    response.close()
+    assert b"".join(response.streaming_content)
     assert upload(auditor, endpoint, pdf_bytes()).status_code == 403
     from accounts.models import Membership
     membership = Membership.objects.get(tenant=tenant, role="AUDITOR")

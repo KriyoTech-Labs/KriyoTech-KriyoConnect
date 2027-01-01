@@ -19,18 +19,15 @@ class IsSuperAdmin(IsAdminStaff):
 
 
 def monthly_equiv(sub):
-    """Convert subscription to monthly equivalent revenue in paise."""
-    if not sub.plan:
+    """Monthly value in minor units, honoring immutable published terms."""
+    from .platform_subscriptions import subscription_definition
+    definition = subscription_definition(sub)
+    field, divisor = {"MONTHLY": ("monthly_price", 1), "QUARTERLY": ("quarterly_price", 3),
+                      "SEMI_ANNUAL": ("semi_annual_price", 6), "ANNUAL": ("annual_price", 12)}.get(sub.billing_cycle, (None, 1))
+    if field is None:
         return 0
-    if sub.billing_cycle == "MONTHLY":
-        return sub.plan.monthly_price or 0
-    elif sub.billing_cycle == "QUARTERLY":
-        return (sub.plan.quarterly_price or 0) // 3
-    elif sub.billing_cycle == "SEMI_ANNUAL":
-        return (sub.plan.semi_annual_price or 0) // 6
-    elif sub.billing_cycle == "ANNUAL":
-        return (sub.plan.annual_price or 0) // 12
-    return 0
+    price = definition.get(field) if definition else getattr(sub.plan, field)
+    return (price or 0) // divisor
 
 
 class RevenueOverview(APIView):

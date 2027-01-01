@@ -466,6 +466,9 @@ urlpatterns = [
     path("trips/<uuid:trip_id>/submit", TripAction.as_view(), {"action": "submit"}),
     path("trips/<uuid:trip_id>/approve", TripAction.as_view(), {"action": "approve"}),
     path("trips/<uuid:trip_id>/reject", TripAction.as_view(), {"action": "reject"}),
+    # Specific profitability routes must precede the generic trip-line kind.
+    path('trips/<uuid:trip_id>/profitability', TripProfitabilityDetail.as_view()),
+    path('trips/<uuid:trip_id>/profitability/finalize', TripProfitabilityFinalize.as_view()),
     path("trips/<uuid:trip_id>/<str:kind>", TripLines.as_view()),
     path("trips/<uuid:trip_id>/<str:kind>/<uuid:line_id>", TripLines.as_view()),
     path("follow-ups", FleetFollowUps.as_view()),
@@ -622,8 +625,6 @@ urlpatterns = [
     path('profitability', TripProfitabilityList.as_view()),
     path('profitability/aggregate', TripProfitabilityAggregate.as_view()),
     path('cost-centers', TripCostCenterList.as_view()),
-    path('trips/<uuid:trip_id>/profitability', TripProfitabilityDetail.as_view()),
-    path('trips/<uuid:trip_id>/profitability/finalize', TripProfitabilityFinalize.as_view()),
     # Detention & Demurrage Automation
     path('detention/rules', DetentionRuleListCreate.as_view()),
     path('detention/rules/<uuid:rule_id>', DetentionRuleDetail.as_view()),

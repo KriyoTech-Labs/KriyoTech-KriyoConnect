@@ -37,11 +37,15 @@ export function AdminDataTable({
   description,
   endpoint,
   columns,
+  serverPagination = false,
+  serverFilterFields = [],
 }: {
   title: string;
   description: string;
   endpoint: string;
   columns: string[];
+  serverPagination?: boolean;
+  serverFilterFields?: string[];
 }) {
   const { t } = useLanguage();
   const [rows, setRows] = useState<RecordData[]>([]),
@@ -49,17 +53,34 @@ export function AdminDataTable({
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [query, setQuery] = useState(""),
+    [serverFilters, setServerFilters] = useState<Record<string, string>>({}),
     [detail, setDetail] = useState<RecordData | null>(null);
+  const [page, setPage] = useState(0),
+    [pageSize, setPageSize] = useState(25),
+    [totalRows, setTotalRows] = useState(0);
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     setNotice("");
     try {
-      const response = await apiFetch(endpoint);
+      const url = new URL(endpoint, window.location.origin);
+      if (serverPagination) {
+        url.searchParams.set("page", String(page + 1));
+        url.searchParams.set("page_size", String(pageSize));
+        if (query.trim()) url.searchParams.set("q", query.trim());
+        Object.entries(serverFilters).forEach(([key, value]) => {
+          if (value.trim()) url.searchParams.set(key, value.trim());
+        });
+      }
+      const response = await apiFetch(
+        serverPagination ? `${url.pathname}${url.search}` : endpoint,
+      );
       if (!response.ok)
         throw new Error("Could not load records. Please retry.");
       const data = await response.json();
       setRows(Array.isArray(data) ? data : data.results || []);
+      if (serverPagination)
+        setTotalRows(Array.isArray(data) ? data.length : data.total || 0);
       if (data.gateway_configured === false)
         setNotice(
           "Razorpay is not configured. These are payment records; checkout is unavailable.",
@@ -69,7 +90,7 @@ export function AdminDataTable({
     } finally {
       setLoading(false);
     }
-  }, [endpoint]);
+  }, [endpoint, page, pageSize, query, serverFilters, serverPagination]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -136,6 +157,7 @@ export function AdminDataTable({
         .map((record, index) => ({ ...record, id: String(record.id ?? index) }))
         .filter(
           (row) =>
+            serverPagination ||
             !query ||
             columns.some((field) =>
               pretty((row as RecordData)[field])
@@ -143,7 +165,7 @@ export function AdminDataTable({
                 .includes(query.toLowerCase()),
             ),
         ),
-    [rows, query, columns],
+    [rows, query, columns, serverPagination],
   );
   return (
     <section className="min-w-0 space-y-5">
@@ -186,18 +208,39 @@ export function AdminDataTable({
         <MainCard withContent={false} sx={{ overflow: "hidden" }}>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
             <SearchInput
-              placeholder={t("Search loaded records…")}
+              placeholder={
+                serverPagination
+                  ? t("Search audit records…")
+                  : t("Search loaded records…")
+              }
               value={query}
-              onChange={setQuery}
+              onChange={(value) => {
+                setQuery(value);
+                setPage(0);
+              }}
               size="small"
               style={{ width: "min(100%, 320px)" }}
             />
+            {serverFilterFields.map((field) => (
+              <input
+                key={field}
+                aria-label={t("Filter by {value1}", { value1: field })}
+                placeholder={t("Filter by {value1}", { value1: field })}
+                value={serverFilters[field] || ""}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setServerFilters((current) => ({ ...current, [field]: value }));
+                  setPage(0);
+                }}
+                className="h-9 w-40 rounded-md border border-line bg-white px-3 text-sm"
+              />
+            ))}
             <StatusBadge
               label={
                 loading
                   ? t("Loading…")
-                  : t("{value1} loaded records", {
-                      value1: String(data.length),
+                  : t("{value1} records", {
+                      value1: String(serverPagination ? totalRows : data.length),
                     })
               }
             />
@@ -219,11 +262,29 @@ export function AdminDataTable({
                 {...preferences}
                 rows={data}
                 columns={gridColumns}
+                paginationMode={serverPagination ? "server" : "client"}
+                rowCount={serverPagination ? totalRows : undefined}
+                paginationModel={
+                  serverPagination ? { page, pageSize } : undefined
+                }
+                onPaginationModelChange={
+                  serverPagination
+                    ? (model) => {
+                        setPage(model.page);
+                        setPageSize(model.pageSize);
+                      }
+                    : undefined
+                }
                 showToolbar
                 disableRowSelectionOnClick
                 pageSizeOptions={[10, 25, 50]}
                 initialState={{
-                  pagination: { paginationModel: { page: 0, pageSize: 10 } },
+                  pagination: {
+                    paginationModel: {
+                      page: 0,
+                      pageSize: serverPagination ? 25 : 10,
+                    },
+                  },
                 }}
                 slotProps={{
                   toolbar: {

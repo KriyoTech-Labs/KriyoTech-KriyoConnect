@@ -1,4 +1,7 @@
 import uuid
+from datetime import timedelta
+
+from documents.storage import PrivateDocumentStorage
 
 from django.conf import settings
 from django.db import models
@@ -12,6 +15,9 @@ class AdminStaff(models.Model):
         SUPPORT = 'SUPPORT', 'Support'
         BILLING_ADMIN = 'BILLING_ADMIN', 'Billing admin'
         READ_ONLY = 'READ_ONLY', 'Read only'
+        SECURITY_ADMIN = 'SECURITY_ADMIN', 'Security administrator'
+        INFRA_ADMIN = 'INFRA_ADMIN', 'Infrastructure administrator'
+        AUDITOR = 'AUDITOR', 'Platform auditor'
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='admin_staff_profile')
     role = models.CharField(max_length=20, choices=Role.choices)
@@ -214,6 +220,7 @@ class Subscription(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE, related_name='admin_subscriptions')
     plan = models.ForeignKey(Plan, on_delete=models.PROTECT, related_name='subscriptions')
+    plan_version = models.ForeignKey('admin_console.PlanVersion', null=True, blank=True, on_delete=models.PROTECT, related_name='subscriptions')
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.TRIAL)
     billing_cycle = models.CharField(max_length=12, choices=Cycle.choices, default=Cycle.MONTHLY)
     starts_at = models.DateTimeField(default=timezone.now)
@@ -222,6 +229,8 @@ class Subscription(models.Model):
     trial_ends_at = models.DateTimeField(null=True, blank=True)
     grace_ends_at = models.DateTimeField(null=True, blank=True)
     auto_renew = models.BooleanField(default=False)
+    cancel_at_period_end = models.BooleanField(default=False)
+    cancellation_requested_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -247,6 +256,7 @@ class TenantUsage(models.Model):
     period_end = models.DateField()
     metric = models.SlugField(max_length=60)
     used_count = models.PositiveBigIntegerField(default=0)
+    reserved_count = models.PositiveBigIntegerField(default=0)
     limit_value = models.PositiveBigIntegerField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -434,6 +444,39 @@ class Payment(models.Model):
     failure_reason = models.CharField(max_length=500, blank=True)
     raw_webhook_payload = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+def private_product_payment_receipt_path(instance, filename):
+    from partners.context import current_schema
+    schema = current_schema()
+    prefix = "" if schema == "public" else f"resellers/{schema}/"
+    extension = filename.rsplit(".", 1)[-1].lower()
+    return f"{prefix}{instance.tenant_id}/{instance.product}/{instance.pk}.{extension}"
+
+
+class ProductOfflineReceipt(models.Model):
+    """Private evidence for money received against a specific paid-plan assignment."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    payment = models.OneToOneField(Payment, on_delete=models.PROTECT, related_name="offline_receipt")
+    assignment = models.ForeignKey("AdminAuditLog", on_delete=models.PROTECT, related_name="offline_receipts")
+    tenant = models.ForeignKey("tenants.Tenant", on_delete=models.PROTECT)
+    product = models.CharField(max_length=16, choices=StandaloneProduct.choices)
+    request_key = models.UUIDField(unique=True)
+    reference = models.CharField(max_length=120)
+    payment_date = models.DateField()
+    receipt_number = models.CharField(max_length=40, unique=True)
+    file = models.FileField(storage=PrivateDocumentStorage("product_payments"),
+                            upload_to=private_product_payment_receipt_path, max_length=512)
+    filename = models.CharField(max_length=255)
+    media_type = models.CharField(max_length=100)
+    size_bytes = models.PositiveBigIntegerField()
+    checksum_sha256 = models.CharField(max_length=64)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["tenant", "product", "reference"], name="unique_product_offline_reference")]
 
 
 class BillingInvoice(models.Model):
@@ -916,6 +959,9 @@ class APIKeyAudit(models.Model):
 
 class Announcement(models.Model):
     """Platform-wide announcements from admin to companies/users."""
+    delivery_completed_at = models.DateTimeField(null=True, blank=True)
+    target_industries = models.JSONField(default=list, blank=True)
+    target_applications = models.JSONField(default=list, blank=True)
     class Audience(models.TextChoices):
         ALL = "ALL", "All Companies"
         ACTIVE = "ACTIVE", "Active Subscriptions"
@@ -957,21 +1003,8 @@ class Announcement(models.Model):
         return self.is_active and timezone.now() >= self.publish_at and (not self.expires_at or timezone.now() <= self.expires_at)
 
     def get_target_tenants(self):
-        if self.audience == self.Audience.ALL:
-            return Tenant.objects.filter(is_deleted=False)
-        elif self.audience == self.Audience.ACTIVE:
-            return Tenant.objects.filter(is_deleted=False, admin_subscriptions__status=Subscription.Status.ACTIVE).distinct()
-        elif self.audience == self.Audience.TRIAL:
-            return Tenant.objects.filter(is_deleted=False, admin_subscriptions__status=Subscription.Status.TRIAL).distinct()
-        elif self.audience == self.Audience.PAST_DUE:
-            return Tenant.objects.filter(is_deleted=False, admin_subscriptions__status__in=[Subscription.Status.PAST_DUE, Subscription.Status.GRACE_PERIOD]).distinct()
-        elif self.audience == self.Audience.SPECIFIC_PLANS:
-            return Tenant.objects.filter(is_deleted=False, admin_subscriptions__plan__slug__in=self.target_plans).distinct()
-        elif self.audience == self.Audience.SPECIFIC_TENANTS:
-            return Tenant.objects.filter(is_deleted=False, id__in=self.target_tenant_ids)
-        elif self.audience == self.Audience.ADMIN_STAFF:
-            return Tenant.objects.none()  # Handled separately
-        return Tenant.objects.none()
+        from .platform_notifications import announcement_targets
+        return announcement_targets(self)
 
 
 class AnnouncementRead(models.Model):
@@ -1179,6 +1212,11 @@ class GDPRRequest(models.Model):
     reason = models.TextField(blank=True)
     notes = models.TextField(blank=True)
     data_categories = models.JSONField(default=list, help_text="Categories of data requested")
+    revision = models.PositiveIntegerField(default=1)
+    identity_reference = models.CharField(max_length=200, blank=True)
+    completion_evidence = models.CharField(max_length=200, blank=True)
+    request_key = models.UUIDField(null=True, blank=True, unique=True)
+    submitted_by_subject = models.BooleanField(default=False)
     completed_at = models.DateTimeField(null=True, blank=True)
     completed_by = models.ForeignKey(AdminStaff, on_delete=models.SET_NULL, null=True, blank=True, related_name="completed_gdpr_requests")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -1245,3 +1283,8 @@ class SecurityAlert(models.Model):
 
     def __str__(self):
         return f"{self.get_alert_type_display()} - {self.get_severity_display()}"
+
+
+from .platform_models import (PlatformSupportAttachment, PlatformSupportEvent, PlatformPermissionOverride, PlatformProvisionRequest, SupportAccessSession,
+                              ApplicationMetadata, ApplicationDependency, ApplicationConfiguration,
+                              PlanVersion, UsageEvent, PlatformSupportSLA, PlatformSupportTicket, PlatformSupportMessage, PlatformSetting, PlatformUserActivity, PlatformSupportArticle, OrganizationGovernance, OrganizationOffboarding, SubscriptionTransition, PlatformIntegrationPolicy, PlatformIntegrationCounter, PlatformUsageReservation)  # noqa: E402,F401

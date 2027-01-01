@@ -6,18 +6,11 @@ from .product_access import company_product_access
 
 
 def entitlements_for(tenant, *, include_products=False):
-    subscription = tenant.admin_subscriptions.select_related("plan").order_by("-created_at", "-pk").first()
+    subscription = tenant.admin_subscriptions.select_related("plan", "plan_version").order_by("-created_at", "-pk").first()
     values = {}
     if subscription:
-        for row in PlanFeature.objects.filter(plan=subscription.plan, feature__is_active=True).select_related(
-            'feature'
-        ):
-            values[row.feature.key] = {
-                'enabled': row.enabled,
-                'limit_value': row.limit_value,
-                'limit_period': row.limit_period,
-                'source': 'plan',
-            }
+        from .platform_subscriptions import base_plan_features
+        values = base_plan_features(subscription)
     now = timezone.now()
     from .models import KriyoHRPrice, KriyoHRSubscription, KriyoProductSubscription
     hr_subscription = KriyoHRSubscription.objects.filter(tenant=tenant).first()
@@ -106,9 +99,13 @@ def entitlements_for(tenant, *, include_products=False):
             "monthly_price": feature.monthly_price, "price_basis": feature.price_basis})
         if feature.key in FLEET_KEYS and not values.get("fleet_management", {}).get("enabled", False):
             values[feature.key]["enabled"] = False
+    from .application_registry import enforce_application_policy
+    enforce_application_policy(tenant, values, subscription.plan.slug if subscription else None)
     result = {"plan": subscription.plan.name if subscription else None, "features": values}
     if include_products:
-        result["products"] = company_product_access(tenant.pk, subscription.plan_id if subscription else None)
+        from .platform_subscriptions import subscription_definition
+        result["products"] = company_product_access(tenant.pk, subscription.plan_id if subscription else None,
+                                                    definition=subscription_definition(subscription) if subscription else None)
         from .kriyohr_products import subscription_access, workspace_hr_subscription
 
         result["products"]["kriyohr"] = {

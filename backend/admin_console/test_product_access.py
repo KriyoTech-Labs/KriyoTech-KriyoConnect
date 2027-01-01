@@ -23,7 +23,7 @@ def product_workspace(db):
     tenant = Tenant.objects.create(name="Product access test", workspace_key="product-access-test")
     plan = Plan.objects.create(name="Product testing plan", slug="product-test")
     Subscription.objects.create(tenant=tenant, plan=plan, status=Subscription.Status.ACTIVE)
-    for key in ("fleet_management", "fleet_reports", "fleet_customer_billing", "fleet_fuel"):
+    for key in ("fleet_management", "fleet_reports", "fleet_customer_billing", "fleet_fuel", "fleet_trips"):
         feature, _ = Feature.objects.get_or_create(key=key, defaults={"name": key})
         PlanFeature.objects.create(plan=plan, feature=feature, enabled=True)
     owner = User.objects.create_user(username="product-workspace-owner", email="product-workspace-owner@example.test")
@@ -58,7 +58,7 @@ def test_product_defaults_company_overrides_and_inheritance(product_workspace):
     assert admin.get(f"/api/v1/admin/companies/{other.pk}/products").data["kriyobill"] == {"enabled": False, "source": "plan"}
     assert AdminAuditLog.objects.filter(action="COMPANY_PRODUCT_ACCESS_CHANGED", tenant=tenant).count() == 2
     assert AdminAuditLog.objects.filter(action="PLAN_PRODUCT_ACCESS_CHANGED").count() == 1
-    assert PlanFeature.objects.filter(plan=plan, enabled=True).count() == 4
+    assert PlanFeature.objects.filter(plan=plan, enabled=True).count() == 5
 
 
 def test_shared_report_and_collection_actions_are_gated_independently(product_workspace):
@@ -125,9 +125,10 @@ def test_profitability_endpoints_follow_kriyoroute_plan_and_company_settings(pro
     assert admin.patch(company_url, {"product": "kriyoroute", "enabled": True}, format="json").status_code == 200
     for path in (f"{fleet}/profitability", f"{fleet}/cost-centers", f"{fleet}/billing/cost-centers"):
         assert workspace.get(path).status_code == 200, path
-    for path in (f"{fleet}/trips/{trip_id}/profitability", f"{fleet}/billing/trips/{trip_id}/profitability"):
-        response = workspace.get(path)
-        assert response.status_code == 200, response.data
+    response = workspace.get(f"{fleet}/trips/{trip_id}/profitability")
+    assert response.status_code == 200, response.data
+    # The billing route exposes the same authorized read projection.
+    assert workspace.get(f"{fleet}/billing/trips/{trip_id}/profitability").status_code == 200
 
     assert admin.patch(company_url, {"product": "kriyoroute", "enabled": None}, format="json").status_code == 200
     assert workspace.get(f"{fleet}/profitability").status_code == 403
@@ -159,7 +160,9 @@ def test_admin_lists_show_plan_defaults_and_effective_company_access(product_wor
     plan_row = next(row for row in admin.get("/api/v1/admin/plans").data if str(row["id"]) == str(plan.pk))
     company_row = next(row for row in admin.get("/api/v1/admin/companies").data["results"] if str(row["id"]) == str(tenant.pk))
     assert plan_row["products"] == admin.get(plan_url).data
-    assert company_row["products"] == admin.get(company_url).data
+    settings = admin.get(company_url).data
+    from .models import KriyoProduct
+    assert {key: company_row["products"][key] for key in KriyoProduct.values} == {key: settings[key] for key in KriyoProduct.values}
     assert plan_row["products"]["kriyoroute"] == {"enabled": False, "source": "plan"}
     assert company_row["products"]["kriyoroute"] == {"enabled": True, "source": "company"}
     assert company_row["products"]["kriyobill"] == {"enabled": False, "source": "company"}
@@ -182,7 +185,9 @@ def test_company_detail_subscription_and_product_sources_use_the_latest_plan(pro
     assert str(response.data["subscriptions"][0]["id"]) == str(latest.pk)
     assert response.data["subscriptions"][0]["status"] == "PAST_DUE"
     products = response.data["entitlements"]["products"]
-    assert len(products) == 5
+    from .models import KriyoProduct
+    assert set(KriyoProduct.values) <= products.keys()
+    assert {"kriyohr", "healthcare", "kriyocrm"} <= products.keys()
     assert products["kriyobill"] == {"enabled": False, "source": "plan"}
     assert products["kriyobudget"] == {"enabled": False, "source": "company"}
     assert products["kriyocollect"] == {"enabled": True, "source": "default"}

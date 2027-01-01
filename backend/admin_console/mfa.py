@@ -34,7 +34,13 @@ def verified_session(staff, token):
     if not token or not hasattr(token, 'get') or not staff.mfa_enabled or not decrypt_secret(staff.mfa_secret):
         return False
     verified_at = token.get('admin_mfa_at')
-    if type(verified_at) is not int or not 0 <= timezone.now().timestamp() - verified_at < MFA_SESSION_SECONDS:
+    if type(verified_at) is not int:
+        return False
+    from .platform_settings import setting_value
+    minutes = setting_value('platform_mfa_max_age_minutes')
+    if type(minutes) is not int or not 5 <= minutes <= 1440:
+        return False
+    if not 0 <= timezone.now().timestamp() - verified_at < minutes * 60:
         return False
     return (current_staff_session(staff, token)
             and constant_time_compare(str(token.get("admin_mfa_credentials", "")), credential_fingerprint(staff)))

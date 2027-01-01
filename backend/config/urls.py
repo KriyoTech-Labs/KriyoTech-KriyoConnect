@@ -1,3 +1,5 @@
+from admin_console.organization_governance import CustomerOffboarding
+from admin_console.support_knowledge import CustomerArticles
 from django.contrib import admin
 from django.conf import settings
 from django.http import JsonResponse, HttpResponseRedirect, HttpResponse
@@ -17,6 +19,11 @@ from accounts.auth import UnifiedLoginSerializer
 from accounts.password_reset import PasswordResetConfirm, PasswordResetRequest
 from accounts.views import VerifyEmailView
 from admin_console.standalone_products import StandaloneProductBilling
+from admin_console.platform_views import CustomerSupportConsent
+from admin_console.support_center import CustomerTickets
+from admin_console.support_attachments import CustomerSupportAttachments
+from admin_console.privacy_workflows import MyPrivacyCases, MyPrivacyExport
+from admin_console.offline_product_payments import WorkspaceProductReceiptDownload
 from config.health import health_check, liveness_check, readiness_check
 from config.onboarding import (
     CompleteOnboardingView,
@@ -80,6 +87,17 @@ def legacy_invitation_page(request):
 
 
 urlpatterns = [
+    path('api/v1/support/offboarding', CustomerOffboarding.as_view()),
+    path('api/v1/auth/privacy-export', MyPrivacyExport.as_view()),
+    path('api/v1/auth/privacy-requests', MyPrivacyCases.as_view()),
+    path('api/v1/support/articles', CustomerArticles.as_view()),
+    path('api/v1/support/tickets', CustomerTickets.as_view()),
+    path('api/v1/support/tickets/<uuid:ticket_id>', CustomerTickets.as_view()),
+    path('api/v1/support/tickets/<uuid:ticket_id>/attachments', CustomerSupportAttachments.as_view()),
+    path('api/v1/support/tickets/<uuid:ticket_id>/attachments/<uuid:attachment_id>', CustomerSupportAttachments.as_view()),
+    path('api/v1/platform/', include('admin_console.platform_urls')),
+    path('api/v1/support-access/consent', CustomerSupportConsent.as_view()),
+    path('api/v1/standalone-products/<slug:product>/payments/<uuid:payment_id>/receipt', WorkspaceProductReceiptDownload.as_view()),
     path("invite/accept", legacy_invitation_page, name="legacy_invitation_page"),
     path("invite/accept/", legacy_invitation_page),
     # Security endpoints

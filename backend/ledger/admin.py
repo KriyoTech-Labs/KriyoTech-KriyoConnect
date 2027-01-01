@@ -67,6 +67,7 @@ class JournalEntryAdmin(admin.ModelAdmin):
         'created_by',
         'posted_by',
         'posted_at',
+        'status',
     ]
     autocomplete_fields = ['original_entry']
     inlines = [JournalEntryLineInline]
@@ -84,6 +85,12 @@ class JournalEntryAdmin(admin.ModelAdmin):
     def get_queryset(self, request):
         return super().get_queryset(request).select_related('branch', 'tenant', 'created_by', 'posted_by')
 
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj) and (obj is None or obj.status == 'DRAFT')
+
+    def has_delete_permission(self, request, obj=None):
+        return super().has_delete_permission(request, obj) and (obj is None or obj.status == 'DRAFT')
+
 
 @admin.register(JournalEntryLine)
 class JournalEntryLineAdmin(admin.ModelAdmin):
@@ -94,6 +101,12 @@ class JournalEntryLineAdmin(admin.ModelAdmin):
     autocomplete_fields = ['journal_entry', 'account']
     ordering = ['journal_entry', 'line_number']
     list_select_related = ['journal_entry', 'account', 'tenant']
+
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj) and (obj is None or obj.journal_entry.status == 'DRAFT')
+
+    def has_delete_permission(self, request, obj=None):
+        return super().has_delete_permission(request, obj) and (obj is None or obj.journal_entry.status == 'DRAFT')
 
 
 @admin.register(AccountBalance)
@@ -132,12 +145,20 @@ class FiscalPeriodAdmin(admin.ModelAdmin):
     ]
     list_filter = ['status', 'fiscal_year', 'quarter', 'month', 'branch', 'tenant']
     search_fields = ['name']
-    readonly_fields = ['id', 'created_at', 'updated_at', 'closed_at', 'closed_by']
+    readonly_fields = ['id', 'created_at', 'updated_at', 'closed_at', 'closed_by', 'status']
     autocomplete_fields = []
     ordering = ['-period_start']
     list_select_related = ['branch', 'tenant', 'closed_by']
 
     actions = ['close_periods', 'lock_periods', 'reopen_periods']
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj is not None and obj.status != 'OPEN':
+            return [field.name for field in self.model._meta.fields]
+        return self.readonly_fields
+
+    def has_delete_permission(self, request, obj=None):
+        return super().has_delete_permission(request, obj) and (obj is None or obj.status == 'OPEN')
 
     def close_periods(self, request, queryset):
         for period in queryset.filter(status=FiscalPeriod.Status.OPEN):
@@ -148,14 +169,14 @@ class FiscalPeriodAdmin(admin.ModelAdmin):
 
     def lock_periods(self, request, queryset):
         for period in queryset.filter(status=FiscalPeriod.Status.CLOSED):
-            period.lock()
+            period.lock(request.user)
         self.message_user(request, f'Locked {queryset.count()} period(s).')
 
     lock_periods.short_description = 'Lock selected periods'
 
     def reopen_periods(self, request, queryset):
         for period in queryset.filter(status=FiscalPeriod.Status.CLOSED):
-            period.reopen()
+            period.reopen(request.user)
         self.message_user(request, f'Reopened {queryset.count()} period(s).')
 
     reopen_periods.short_description = 'Reopen selected periods'

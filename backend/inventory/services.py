@@ -177,6 +177,14 @@ def post_stock_movement(movement, user):
 
     with transaction.atomic():
         # Update stock balance
+        StockItem.objects.select_for_update().get(pk=movement.stock_item_id)
+        movement.refresh_from_db()
+        if movement.status != StockMovement.Status.DRAFT:
+            raise ValueError('Only draft movements can be posted.')
+        from django.apps import apps
+        if apps.is_installed('healthcare'):
+            from healthcare.stock_controls import validate_blood_posting
+            validate_blood_posting(movement, user)
         balance, created = StockBalance.objects.select_for_update().get_or_create(
             tenant=movement.tenant,
             branch=movement.branch,

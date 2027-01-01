@@ -29,23 +29,15 @@ class ConfigurationService:
         cache_key = self._feature_cache_key(tenant.id)
         cached = cache.get(cache_key)
         if cached:
-            return cached
+            return self._apply_application_policy(tenant, cached)
 
         # Get plan-based features
         subscription = tenant.admin_subscriptions.select_related('plan').order_by('-created_at').first()
         features = {}
 
         if subscription:
-            for row in PlanFeature.objects.filter(plan=subscription.plan, feature__is_active=True).select_related(
-                'feature'
-            ):
-                features[row.feature.key] = {
-                    'enabled': row.enabled,
-                    'limit_value': row.limit_value,
-                    'limit_period': row.limit_period,
-                    'source': 'plan',
-                    'plan_name': subscription.plan.name,
-                }
+            from .platform_subscriptions import base_plan_features
+            features = base_plan_features(subscription)
 
         # Apply overrides
         now = timezone.now()
@@ -84,6 +76,7 @@ class ConfigurationService:
                 'id': str(subscription.id) if subscription else None,
                 'plan_id': str(subscription.plan_id) if subscription and subscription.plan else None,
                 'plan_name': subscription.plan.name if subscription and subscription.plan else None,
+                'plan_slug': subscription.plan.slug if subscription else None,
                 'status': subscription.status if subscription else None,
                 'billing_cycle': subscription.billing_cycle if subscription else None,
             },
@@ -92,6 +85,13 @@ class ConfigurationService:
         }
 
         cache.set(cache_key, config, self.ttl)
+        return self._apply_application_policy(tenant, config)
+
+    def _apply_application_policy(self, tenant, config):
+        from copy import deepcopy
+        from .application_registry import enforce_application_policy
+        config = deepcopy(config)
+        enforce_application_policy(tenant, config['features'], config['subscription'].get('plan_slug'))
         return config
 
     @transaction.atomic

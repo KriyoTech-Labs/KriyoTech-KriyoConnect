@@ -1,0 +1,17 @@
+# Optional local scanner for the native Windows Django backend.
+# Start only with sufficient free RAM (ClamAV recommends a 4 GB allocation):
+# https://docs.clamav.net/manual/Installing/Docker.html
+name: kriyoconnect-receipt-scanner
+
+services:
+  receipt-scanner:
+    image: ${KRIYO_RECEIPT_SCANNER_IMAGE:-clamav/clamav:stable}
+    restart: unless-stopped
+    mem_limit: 4g
+    ports:
+      - "127.0.0.1:3310:3310"
+    volumes:
+      - receipt-signatures:/var/lib/clamav
+
+volumes:
+  receipt-signatures:

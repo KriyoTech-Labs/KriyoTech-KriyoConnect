@@ -17,9 +17,10 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from .models import Account, AccountBalance, AccountSubType, AccountType, JournalEntry, JournalEntryLine
+from .guards import lock_books
 
 
-def get_account_balance(account, as_of_date=None):
+def get_account_balance(account, as_of_date=None, *, branch=None):
     """
     Get the current balance of an account as of a specific date.
 
@@ -33,16 +34,19 @@ def get_account_balance(account, as_of_date=None):
     if as_of_date is None:
         as_of_date = timezone.localdate()
 
-    # Get all posted lines for this account up to the date
+    # A reversed original remains part of history. Its dated reversing entry
+    # offsets it; excluding the original would count only the correction.
     lines = JournalEntryLine.objects.filter(
         tenant=account.tenant,
         account=account,
-        journal_entry__status=JournalEntry.Status.POSTED,
+        journal_entry__tenant=account.tenant,
+        journal_entry__status__in=[JournalEntry.Status.POSTED, JournalEntry.Status.REVERSED],
         journal_entry__date__lte=as_of_date,
     )
 
-    if account.branch_id:
-        lines = lines.filter(journal_entry__branch=account.branch)
+    selected_branch = branch or account.branch
+    if selected_branch:
+        lines = lines.filter(journal_entry__branch=selected_branch)
 
     aggregates = lines.aggregate(total_debit=Sum('debit'), total_credit=Sum('credit'))
 
@@ -50,7 +54,9 @@ def get_account_balance(account, as_of_date=None):
     total_credit = aggregates['total_credit'] or Decimal('0')
 
     # Add opening balance
-    if account.opening_balance and account.opening_balance_date <= as_of_date:
+    # An undated opening amount cannot be assigned to a historical period.
+    if (account.opening_balance and account.opening_balance_date and account.opening_balance_date <= as_of_date
+            and (branch is None or account.branch_id == branch.pk)):
         if account.opening_balance_side == 'DEBIT':
             total_debit += account.opening_balance
         else:
@@ -73,20 +79,22 @@ def get_account_balance(account, as_of_date=None):
     }
 
 
-def get_account_balance_for_period(account, period_start, period_end):
+def get_account_balance_for_period(account, period_start, period_end, *, branch=None):
     """
     Get account balance for a specific period.
     """
     lines = JournalEntryLine.objects.filter(
         tenant=account.tenant,
         account=account,
-        journal_entry__status=JournalEntry.Status.POSTED,
+        journal_entry__tenant=account.tenant,
+        journal_entry__status__in=[JournalEntry.Status.POSTED, JournalEntry.Status.REVERSED],
         journal_entry__date__gte=period_start,
         journal_entry__date__lte=period_end,
     )
 
-    if account.branch_id:
-        lines = lines.filter(journal_entry__branch=account.branch)
+    selected_branch = branch or account.branch
+    if selected_branch:
+        lines = lines.filter(journal_entry__branch=selected_branch)
 
     aggregates = lines.aggregate(period_debit=Sum('debit'), period_credit=Sum('credit'))
 
@@ -110,74 +118,32 @@ def update_account_balances_for_entry(journal_entry):
     pass
 
 
-def create_reversing_entry(original_entry, user, reason):
-    """
-    Create a reversing journal entry for an existing posted entry.
-    """
-    if original_entry.status != JournalEntry.Status.POSTED:
-        raise ValueError('Only posted entries can be reversed.')
+def create_reversing_entry(original_entry, user, reason, *, posting_date=None):
+    from .posting import reverse_entry
 
-    with transaction.atomic():
-        # Create reversal entry
-        reversal = JournalEntry.objects.create(
-            tenant=original_entry.tenant,
-            branch=original_entry.branch,
-            entry_number=f'REV-{original_entry.entry_number}',
-            date=timezone.localdate(),
-            reference=f'Reversal of {original_entry.entry_number}',
-            description=f'Reversal: {original_entry.description}. Reason: {reason}',
-            source=JournalEntry.Source.ADJUSTMENT,
-            source_object_type='JournalEntry',
-            source_object_id=original_entry.id,
-            status=JournalEntry.Status.DRAFT,
-            created_by=user,
-            period=original_entry.period,
-            fiscal_year=original_entry.fiscal_year,
-            original_entry=original_entry,
-        )
-
-        # Create reversed lines (swap debit/credit)
-        for line in original_entry.lines.all():
-            JournalEntryLine.objects.create(
-                tenant=original_entry.tenant,
-                journal_entry=reversal,
-                account=line.account,
-                line_number=line.line_number,
-                description=f'Reversal: {line.description}',
-                debit=line.credit,  # Swap
-                credit=line.debit,  # Swap
-                cost_center=line.cost_center,
-                project=line.project,
-                department=line.department,
-            )
-
-        reversal.recalculate_totals()
-        reversal.post(user)
-
-        # Mark original as reversed
-        original_entry.status = JournalEntry.Status.REVERSED
-        original_entry.reversed_by = user
-        original_entry.reversed_at = timezone.now()
-        original_entry.reversal_reason = reason
-        original_entry.save(update_fields=['status', 'reversed_by', 'reversed_at', 'reversal_reason', 'updated_at'])
-
-        return reversal
+    return reverse_entry(original_entry, user, reason, posting_date=posting_date)
 
 
 def finalize_period_balances(fiscal_period):
     """
     Finalize account balances for a fiscal period.
     """
-    accounts = Account.objects.filter(tenant=fiscal_period.tenant, branch=fiscal_period.branch, is_active=True)
+    from django.db.models import Q
+
+    using = fiscal_period._state.db or 'default'
+    accounts = Account.objects.using(using).filter(tenant=fiscal_period.tenant, legal_company__isnull=True)
+    if fiscal_period.branch_id:
+        accounts = accounts.filter(Q(branch=fiscal_period.branch) | Q(branch__isnull=True))
 
     for account in accounts:
-        balance_data = get_account_balance(account, fiscal_period.period_end)
-        period_data = get_account_balance_for_period(account, fiscal_period.period_start, fiscal_period.period_end)
+        balance_data = get_account_balance(account, fiscal_period.period_end, branch=fiscal_period.branch)
+        period_data = get_account_balance_for_period(account, fiscal_period.period_start, fiscal_period.period_end,
+                                                   branch=fiscal_period.branch)
 
         # Get or create balance record
-        balance, created = AccountBalance.objects.get_or_create(
+        balance, created = AccountBalance.objects.using(using).get_or_create(
             tenant=fiscal_period.tenant,
-            branch=fiscal_period.branch,
+            branch=fiscal_period.branch or account.branch,
             account=account,
             period_type=AccountBalance.PeriodType.MONTHLY,
             period_start=fiscal_period.period_start,
@@ -188,11 +154,10 @@ def finalize_period_balances(fiscal_period):
             },
         )
 
-        if created:
-            # Calculate opening balance (balance at period start - 1 day)
-            opening = get_account_balance(account, fiscal_period.period_start - timedelta(days=1))
-            balance.opening_balance = opening['amount']
-            balance.opening_balance_side = opening['side']
+        opening = get_account_balance(account, fiscal_period.period_start - timedelta(days=1), branch=fiscal_period.branch)
+        balance.period_end = fiscal_period.period_end
+        balance.opening_balance = opening['amount']
+        balance.opening_balance_side = opening['side']
 
         balance.period_debit = period_data['period_debit']
         balance.period_credit = period_data['period_credit']
@@ -220,7 +185,7 @@ def generate_trial_balance(tenant, branch=None, as_of_date=None, include_zero_ba
     if as_of_date is None:
         as_of_date = timezone.localdate()
 
-    accounts = Account.objects.filter(tenant=tenant, is_active=True).order_by('code')
+    accounts = Account.objects.filter(tenant=tenant, is_active=True, legal_company__isnull=True).order_by('code')
 
     if branch:
         accounts = accounts.filter(branch=branch)
@@ -269,7 +234,7 @@ def generate_profit_loss(tenant, branch=None, period_start=None, period_end=None
         period_end = date.today()
 
     accounts = Account.objects.filter(
-        tenant=tenant, is_active=True, account_type__in=[AccountType.REVENUE, AccountType.EXPENSE, AccountType.COGS]
+        tenant=tenant, is_active=True, legal_company__isnull=True, account_type__in=[AccountType.REVENUE, AccountType.EXPENSE, AccountType.COGS]
     ).order_by('account_type', 'code')
 
     if branch:
@@ -294,25 +259,18 @@ def generate_profit_loss(tenant, branch=None, period_start=None, period_end=None
             'account': account,
             'account_code': account.code,
             'account_name': account.name,
-            'amount': abs(net_movement),
+            'amount': -net_movement if account.account_type == AccountType.REVENUE else net_movement,
         }
 
         if account.account_type == AccountType.REVENUE:
-            # Revenue normally has credit balance (negative net_movement = revenue)
-            revenue_amount = -net_movement if net_movement < 0 else net_movement
-            line['amount'] = abs(revenue_amount)
+            # Debit revenue (returns/discounts) reduces revenue.
             revenue_lines.append(line)
             total_revenue += line['amount']
         elif account.account_type == AccountType.COGS:
-            # COGS normally has debit balance
-            cogs_amount = net_movement if net_movement > 0 else -net_movement
-            line['amount'] = abs(cogs_amount)
+            # Credit costs reduce the expense rather than increasing it.
             cogs_lines.append(line)
             total_cogs += line['amount']
         elif account.account_type == AccountType.EXPENSE:
-            # Expenses normally have debit balance
-            expense_amount = net_movement if net_movement > 0 else -net_movement
-            line['amount'] = abs(expense_amount)
             expense_lines.append(line)
             total_expenses += line['amount']
 
@@ -342,7 +300,7 @@ def generate_balance_sheet(tenant, branch=None, as_of_date=None):
         as_of_date = timezone.localdate()
 
     accounts = Account.objects.filter(
-        tenant=tenant, is_active=True, account_type__in=[AccountType.ASSET, AccountType.LIABILITY, AccountType.EQUITY]
+        tenant=tenant, is_active=True, legal_company__isnull=True, account_type__in=[AccountType.ASSET, AccountType.LIABILITY, AccountType.EQUITY]
     ).order_by('account_type', 'code')
 
     if branch:
@@ -362,23 +320,25 @@ def generate_balance_sheet(tenant, branch=None, as_of_date=None):
         if balance['amount'] == 0:
             continue
 
+        normal_side = 'DEBIT' if account.account_type == AccountType.ASSET else 'CREDIT'
+        signed_amount = balance['amount'] if balance['side'] == normal_side else -balance['amount']
         line = {
             'account': account,
             'account_code': account.code,
             'account_name': account.name,
-            'amount': balance['amount'],
+            'amount': signed_amount,
             'side': balance['side'],
         }
 
         if account.account_type == AccountType.ASSET:
             asset_lines.append(line)
-            total_assets += balance['amount']
+            total_assets += signed_amount
         elif account.account_type == AccountType.LIABILITY:
             liability_lines.append(line)
-            total_liabilities += balance['amount']
+            total_liabilities += signed_amount
         elif account.account_type == AccountType.EQUITY:
             equity_lines.append(line)
-            total_equity += balance['amount']
+            total_equity += signed_amount
 
     # Add current year earnings to equity
     pl = generate_profit_loss(tenant, branch, period_start=date(as_of_date.year, 1, 1), period_end=as_of_date)
@@ -428,7 +388,7 @@ def generate_cash_flow(tenant, branch=None, period_start=None, period_end=None):
     net_profit = pl['net_profit']
 
     # Adjustments for non-cash items (depreciation, etc.)
-    depreciation_accounts = Account.objects.filter(tenant=tenant, is_active=True, sub_type=AccountSubType.DEPRECIATION)
+    depreciation_accounts = Account.objects.filter(tenant=tenant, is_active=True, legal_company__isnull=True, sub_type=AccountSubType.DEPRECIATION)
     if branch:
         depreciation_accounts = depreciation_accounts.filter(branch=branch)
 
@@ -453,6 +413,7 @@ def generate_cash_flow(tenant, branch=None, period_start=None, period_end=None):
     # Beginning cash
     cash_accounts = Account.objects.filter(
         tenant=tenant,
+        legal_company__isnull=True,
         is_active=True,
         account_type=AccountType.ASSET,
         sub_type=AccountSubType.CURRENT_ASSET,
@@ -490,7 +451,8 @@ def generate_cash_flow(tenant, branch=None, period_start=None, period_end=None):
 
 
 def create_journal_entry(
-    tenant, branch, date, description, reference, lines, source=JournalEntry.Source.MANUAL, created_by=None
+    tenant, branch, date, description, reference, lines, source=JournalEntry.Source.MANUAL, created_by=None,
+    *, using='default',
 ):
     """
     Create a new journal entry with lines.
@@ -508,14 +470,21 @@ def create_journal_entry(
     Returns:
         JournalEntry instance (unposted draft)
     """
-    # Validate lines
+    lines = [dict(line) for line in lines]
+    if len(lines) < 2:
+        raise ValueError('A journal requires at least two lines.')
+    # Normalize once, before comparing amounts. Never calculate with floats.
     total_debit = Decimal('0')
     total_credit = Decimal('0')
 
     for line in lines:
-        if (line.get('debit', 0) > 0 and line.get('credit', 0) > 0) or (
-            line.get('debit', 0) == 0 and line.get('credit', 0) == 0
-        ):
+        for name in ('debit', 'credit'):
+            if isinstance(line.get(name), float):
+                raise ValueError('Use Decimal journal amounts.')
+            line[name] = Decimal(str(line.get(name, 0)))
+            if not line[name].is_finite():
+                raise ValueError('Journal amounts must be finite.')
+        if not (line['debit'] > 0 and line['credit'] == 0 or line['credit'] > 0 and line['debit'] == 0):
             raise ValueError('Each line must have either debit or credit, not both or neither.')
         total_debit += Decimal(str(line.get('debit', 0)))
         total_credit += Decimal(str(line.get('credit', 0)))
@@ -523,25 +492,16 @@ def create_journal_entry(
     if total_debit != total_credit:
         raise ValueError(f'Entry not balanced: Debits {total_debit} != Credits {total_credit}')
 
-    # Generate entry number
     period = date.strftime('%Y-%m')
-    last_entry = (
-        JournalEntry.objects.filter(tenant=tenant, branch=branch, period=period).order_by('-entry_number').first()
-    )
-
-    if last_entry and last_entry.entry_number:
-        try:
-            last_num = int(last_entry.entry_number.split('-')[-1])
-            next_num = last_num + 1
-        except (ValueError, IndexError):
-            next_num = 1
-    else:
-        next_num = 1
-
-    entry_number = f'JE-{period}-{next_num:04d}'
-
-    with transaction.atomic():
-        entry = JournalEntry.objects.create(
+    with transaction.atomic(using=using):
+        lock_books(tenant.pk, using)
+        prefix = f'JE-{period}-'
+        numbers = JournalEntry.objects.using(using).filter(
+            tenant=tenant, branch=branch, entry_number__startswith=prefix,
+        ).values_list('entry_number', flat=True)
+        next_num = 1 + max((int(number[len(prefix):]) for number in numbers if number[len(prefix):].isdigit()), default=0)
+        entry_number = f'{prefix}{next_num:04d}'
+        entry = JournalEntry.objects.using(using).create(
             tenant=tenant,
             branch=branch,
             entry_number=entry_number,
@@ -558,7 +518,7 @@ def create_journal_entry(
         )
 
         for i, line in enumerate(lines, 1):
-            JournalEntryLine.objects.create(
+            JournalEntryLine.objects.using(using).create(
                 tenant=tenant,
                 journal_entry=entry,
                 account=line['account'],

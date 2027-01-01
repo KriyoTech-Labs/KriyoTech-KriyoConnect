@@ -9,6 +9,8 @@ from django.utils.crypto import constant_time_compare
 
 
 def check_binding(token):
+    if token.get('admin_impersonating'):
+        raise AuthenticationFailed('Owner impersonation has been retired. Use approved support access.')
     if token.get("partner_schema", "public") != "public" or token.get("product_instance"):
         raise AuthenticationFailed("This retired product session cannot access KriyoConnect. Sign in again.")
 
@@ -17,12 +19,16 @@ class CredentialRefreshToken(RefreshToken):
     def for_user(cls, user):
         token = super().for_user(user)
         token["credential_version"] = get_md5_hash_password(user.password)
+        token['user_session_version'] = user.session_version
         return token
 
 
 def check_credentials(token, user):
     if not user or not user.is_active:
         raise AuthenticationFailed("Your session expired. Sign in again.")
+    session_version = token.get('user_session_version', 0)
+    if type(session_version) is not int or session_version != user.session_version:
+        raise AuthenticationFailed('Your sessions were revoked. Sign in again.')
     version = token.get("credential_version")
     if version is not None and not constant_time_compare(version, get_md5_hash_password(user.password)):
         raise AuthenticationFailed("Your session expired. Sign in again.")

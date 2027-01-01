@@ -1,7 +1,7 @@
 from decimal import Decimal
 from uuid import UUID
 
-from django.db.models import Case, DecimalField, F, OuterRef, Q, Subquery, Sum, Value, When
+from django.db.models import Case, Count, DecimalField, F, OuterRef, Q, Subquery, Sum, Value, When
 from django.db.models.functions import Coalesce, Greatest
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -9,12 +9,14 @@ from django.utils.dateparse import parse_date
 from rest_framework.exceptions import ValidationError
 from rest_framework.generics import GenericAPIView
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.response import Response
 
 from accounts.permissions import HasTenantMembership
-from config.branch_scope import get_user_assigned_branches, scope_to_selected_branch
+from config.branch_scope import get_user_assigned_branches, scope_to_selected_branch, selected_branch_ids
 from inventory.models import StockBalance, StockItem, StockLocation, WarehouseLot
 from ledger.models import Account, JournalEntry
 from procurement.models import GRN, PurchaseOrder
+from tenants.models import Branch, LegalCompany
 
 
 class WorkspaceRegisterPagination(PageNumberPagination):
@@ -118,19 +120,85 @@ class WarehouseBalances(WorkspaceRegister):
         )
 
 
+def accounting_companies(request):
+    branches = Branch.objects.filter(tenant=request.tenant)
+    visible = selected_branch_ids(request)
+    if visible is not None:
+        branches = branches.filter(pk__in=visible)
+    return LegalCompany.objects.filter(tenant=request.tenant, pk__in=branches.values('legal_company_id'))
+
+
+def accounting_company_scope(rows, request):
+    company_id = request.query_params.get('company')
+    if not company_id:
+        return rows
+    try:
+        company_id = UUID(company_id)
+    except ValueError:
+        raise ValidationError({'company': 'Choose a valid legal company.'}) from None
+    company = get_object_or_404(accounting_companies(request), pk=company_id)
+    return rows.filter(branch__legal_company=company)
+
+
+class AccountingCompanies(GenericAPIView):
+    permission_classes = [HasTenantMembership]
+
+    def get(self, request):
+        companies = accounting_companies(request)
+        paginator = WorkspaceRegisterPagination()
+        page = paginator.paginate_queryset(companies.order_by('name', 'pk').values('id', 'name', 'currency'), request)
+        return paginator.get_paginated_response(list(page))
+
+
+class AccountingCompanyActivity(GenericAPIView):
+    permission_classes = [HasTenantMembership]
+
+    def get(self, request):
+        from datetime import timedelta
+        from rest_framework import serializers
+        class Period(serializers.Serializer):
+            start = serializers.DateField()
+            end = serializers.DateField()
+        form = Period(data=request.query_params)
+        form.is_valid(raise_exception=True)
+        start, end = form.validated_data['start'], form.validated_data['end']
+        if end < start or end-start > timedelta(days=366):
+            raise ValidationError('Choose an ordered reporting period of at most 367 days.')
+        if not request.query_params.get('company'):
+            raise ValidationError({'company': 'Choose a legal company.'})
+        entries = JournalEntry.objects.filter(tenant=request.tenant, date__range=(start, end), status__in=['POSTED', 'REVERSED'])
+        entries = accounting_company_scope(scope_to_selected_branch(entries, request), request)
+        totals = list(entries.annotate(currency=Case(
+            When(book_company_id=F('branch__legal_company_id'), then=F('book_currency')),
+            When(historical_book_evidence__legal_company_id=F('branch__legal_company_id'), then=F('historical_book_evidence__currency')),
+            default=Value(''),
+        )).values('currency').annotate(entries=Count('id'), debit=Sum('total_debit'), credit=Sum('total_credit')).order_by('currency'))
+        return Response({'start': start, 'end': end,
+            'unrecorded_entries': sum(row['entries'] for row in totals if not row['currency']),
+            'currencies': [{'currency': row['currency'], 'entries': row['entries'],
+                            'debit': format(row['debit'], '.2f'), 'credit': format(row['credit'], '.2f')}
+                           for row in totals if row['currency']]})
+
+
 class AccountingAccounts(ActiveRegister):
-    queryset = Account.objects.order_by("code", "id")
+    queryset = Account.objects.filter(legal_company__isnull=True).order_by("code", "id")
     columns = ("code", "name", "account_type", "normal_balance", "is_active")
     search_fields = ("code", "name")
+
+    def get_queryset(self):
+        return accounting_company_scope(super().get_queryset(), self.request)
 
 
 class AccountingJournal(WorkspaceRegister):
     queryset = JournalEntry.objects.order_by("-date", "-entry_number", "id")
-    columns = ("entry_number", "date", "description", "status", "total_debit", "total_credit")
+    columns = ("entry_number", "date", "description", "status", "total_debit", "total_credit", "book_currency")
     search_fields = ("entry_number", "description", "reference")
     filter_field = "status"
     filter_values = {value: value for value in JournalEntry.Status.values}
     date_field = "date"
+
+    def get_queryset(self):
+        return accounting_company_scope(super().get_queryset(), self.request)
 
 
 class JournalRegisterDetail(GenericAPIView):
@@ -139,14 +207,15 @@ class JournalRegisterDetail(GenericAPIView):
 
     def get(self, request, entry_id):
         entries = scope_to_selected_branch(JournalEntry.objects.filter(tenant=request.tenant), request)
-        entry = get_object_or_404(entries, pk=entry_id)
+        entry = get_object_or_404(accounting_company_scope(entries, request), pk=entry_id)
         lines = entry.lines.filter(tenant=request.tenant, account__tenant=request.tenant).select_related("account").order_by("line_number")
         assigned = get_user_assigned_branches(request)
         visible_branches = set(assigned) if assigned is not None else None
         records = []
         for line in self.paginate_queryset(lines):
             account = line.account
-            show_account = not account.branch_id or visible_branches is None or account.branch_id in visible_branches
+            show_account = account.branch_id in {None, entry.branch_id} and (
+                not account.branch_id or visible_branches is None or account.branch_id in visible_branches)
             records.append({
                 "id": str(line.pk), "number": line.line_number, "description": line.description,
                 "account_code": account.code if show_account else None,
@@ -158,6 +227,7 @@ class JournalRegisterDetail(GenericAPIView):
             "number": entry.entry_number, "date": entry.date, "description": entry.description,
             "reference": entry.reference, "status": entry.status, "posted_at": entry.posted_at,
             "total_debit": str(entry.total_debit), "total_credit": str(entry.total_credit),
+            "book_company": entry.book_company_id, "book_currency": entry.book_currency or None,
         }
         return response
 

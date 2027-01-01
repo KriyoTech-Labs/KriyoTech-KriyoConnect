@@ -1,0 +1,44 @@
+{
+  "collected": 5,
+  "exit_code": 1,
+  "database": "isolated PostgreSQL",
+  "test_database": "test_erp_reporting_5a88e922b4a5",
+  "migrations": false,
+  "results": [
+    {
+      "nodeid": "procurement/tests.py::test_purchase_order_branch_scoping_and_isolation",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "views.py:1462",
+      "failure_type": "NameError"
+    },
+    {
+      "nodeid": "procurement/tests.py::test_purchase_order_detail_and_print_view",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "views.py:1462",
+      "failure_type": "NameError"
+    },
+    {
+      "nodeid": "procurement/tests.py::test_grn_inherits_purchase_order_branch",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "views.py:1462",
+      "failure_type": "NameError"
+    },
+    {
+      "nodeid": "procurement/tests.py::test_grn_branch_scoping_and_isolation",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "views.py:2200",
+      "failure_type": "NameError"
+    },
+    {
+      "nodeid": "procurement/tests.py::test_grn_detail_and_print_view",
+      "phase": "call",
+      "outcome": "failed",
+      "failure_location": "views.py:2200",
+      "failure_type": "NameError"
+    }
+  ]
+}

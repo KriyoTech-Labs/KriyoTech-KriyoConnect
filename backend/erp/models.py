@@ -1,7 +1,7 @@
 import uuid
 
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
 
 
 class ERPConnection(models.Model):
@@ -24,6 +24,15 @@ class ERPConnection(models.Model):
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        if self._state.adding:
+            from tenants.models import Tenant
+            from admin_console.platform_subscriptions import enforce_resource_budget, integration_connection_count
+            Tenant.objects.select_for_update().get(pk=self.tenant_id)
+            enforce_resource_budget(self.tenant_id, 'integration_connections', integration_connection_count(self.tenant_id)+1)
+        return super().save(*args, **kwargs)
 
 
 class ERPSyncRun(models.Model):

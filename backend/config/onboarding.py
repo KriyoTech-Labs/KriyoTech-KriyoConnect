@@ -76,6 +76,9 @@ class CreateWorkspaceView(NoStoreAuth, APIView):
     throttle_classes = [OnboardingThrottle]
 
     def post(self, request):
+        from admin_console.platform_settings import setting_value
+        if not setting_value('registration_enabled'):
+            raise PermissionDenied('New workspace registration is currently closed.')
         if not browser_requested(request):
             raise PermissionDenied("Start workspace setup from KriyoConnect.")
         registration = WorkspaceRegistration(data=request.data)

@@ -112,6 +112,7 @@ def provider_status():
 
 def queue_customer_notices(trip_id=None):
     from accounts.workspace_access import workspace_is_operational
+    from .access import fleet_enabled
     count=0;now=timezone.now()
     links=ShipmentAccessLink.objects.filter(revoked_at__isnull=True,expires_at__gt=now,tenant__is_deleted=False).select_related("tenant","trip__transport_order","order")
     if trip_id is not None:

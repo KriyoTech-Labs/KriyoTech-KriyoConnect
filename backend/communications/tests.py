@@ -62,7 +62,7 @@ def test_vendor_message_draft_requires_consent_and_human_send_action(monkeypatch
     user = User.objects.create_user(username='finance@wa.test', email='finance@wa.test', password='example-pass')
     Membership.objects.create(tenant=tenant, user=user, role='FINANCE')
     endpoint = WhatsAppEndpoint.objects.create(tenant=tenant, phone_number_id='123456789')
-    invoice = Invoice.objects.create(tenant=tenant, invoice_number='WA-1', invoice_total='100.00')
+    invoice = Invoice.objects.create(tenant=tenant, invoice_number='WA-1', taxable_total='100.00', invoice_total='100.00')
     client = APIClient()
     client.force_authenticate(user=user)
     url = '/api/v1/whatsapp/drafts'
@@ -118,7 +118,7 @@ def test_inbound_stop_keyword_revokes_consent_and_blocks_existing_draft(monkeypa
     )
     Membership.objects.create(tenant=tenant, user=user, role='FINANCE')
     endpoint = WhatsAppEndpoint.objects.create(tenant=tenant, phone_number_id='987654321')
-    invoice = Invoice.objects.create(tenant=tenant, invoice_number='WA-STOP-1', invoice_total='100.00')
+    invoice = Invoice.objects.create(tenant=tenant, invoice_number='WA-STOP-1', taxable_total='100.00', invoice_total='100.00')
     client = APIClient()
     client.force_authenticate(user=user)
     consent = client.post(
@@ -212,7 +212,7 @@ def test_stuck_whatsapp_send_can_only_be_reconciled_with_evidence():
     )
     Membership.objects.create(tenant=tenant, user=user, role='FINANCE')
     endpoint = WhatsAppEndpoint.objects.create(tenant=tenant, phone_number_id='567890123')
-    invoice = Invoice.objects.create(tenant=tenant, invoice_number='WA-R-1', invoice_total='75.00')
+    invoice = Invoice.objects.create(tenant=tenant, invoice_number='WA-R-1', taxable_total='75.00', invoice_total='75.00')
     started_at = timezone.now() - timedelta(minutes=6)
     recent_draft = WhatsAppMessageDraft.objects.create(
         tenant=tenant,
@@ -313,7 +313,7 @@ def test_whatsapp_timeout_keeps_draft_unresolved_instead_of_inviting_duplicate_s
     )
     Membership.objects.create(tenant=tenant, user=user, role='FINANCE')
     endpoint = WhatsAppEndpoint.objects.create(tenant=tenant, phone_number_id='987650123')
-    invoice = Invoice.objects.create(tenant=tenant, invoice_number='WA-T-1', invoice_total='75.00')
+    invoice = Invoice.objects.create(tenant=tenant, invoice_number='WA-T-1', taxable_total='75.00', invoice_total='75.00')
     WhatsAppConsent.objects.create(
         tenant=tenant,
         phone='+919876543210',

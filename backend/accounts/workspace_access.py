@@ -16,12 +16,17 @@ def workspace_is_operational(tenant, subscription=None, now=None):
     """Whether scheduled or inbound work may create/update tenant records."""
     if not tenant or tenant.is_deleted:
         return False
+    from admin_console.platform_settings import setting_value
+    if setting_value('maintenance_mode'):
+        return False
     subscription = subscription if subscription is not None else latest_subscription(tenant)
     if subscription is None:
         return True
     if subscription.status not in OPERATIONAL_SUBSCRIPTION_STATES:
         return False
     now = now or timezone.now()
+    if subscription.cancel_at_period_end and subscription.current_period_end and subscription.current_period_end <= now:
+        return False
     return not (subscription.status == 'TRIAL' and subscription.trial_ends_at and subscription.trial_ends_at <= now)
 
 
@@ -54,6 +59,8 @@ def workspace_access_denial(
         return 'This workspace subscription state does not permit access.'
     read_only = subscription.status in READ_ONLY_SUBSCRIPTION_STATES
     now = now or timezone.now()
+    if subscription.cancel_at_period_end and subscription.current_period_end and subscription.current_period_end <= now:
+        read_only = True
     if subscription.status == 'TRIAL' and subscription.trial_ends_at and subscription.trial_ends_at <= now:
         read_only = True
     if read_only and method.upper() not in SAFE_METHODS and not allow_billing_recovery:

@@ -16,9 +16,41 @@ from django.core.exceptions import ValidationError
 from django.test import override_settings
 from rest_framework.test import APIClient
 
+from accounts.models import Membership, User
 from invoices.models import Invoice
 from tenants.models import Tenant
 from vendors.models import Vendor
+
+
+@pytest.fixture
+def tenant(db):
+    return Tenant.objects.create(name='Domain API tests', workspace_key='domain-api-tests')
+
+
+@pytest.fixture
+def vendor(tenant):
+    return Vendor.objects.create(tenant=tenant, name='Domain supplier', approved=True)
+
+
+@pytest.fixture
+def client(tenant):
+    user = User.objects.create_user(username='domain-finance', email='domain-finance@example.test')
+    Membership.objects.create(tenant=tenant, user=user, role='FINANCE')
+    result = APIClient()
+    result.force_authenticate(user)
+    result.credentials(HTTP_X_WORKSPACE=tenant.workspace_key)
+    return result
+
+
+def legacy_source(**values):
+    """Seed historical inconsistent evidence without weakening application validation."""
+    desired = values['invoice_total']
+    calculated = values['taxable_total'] + values.get('gst_total', Decimal('0')) - values.get('tds_total', Decimal('0'))
+    row = Invoice.objects.create(**(values | {'invoice_total': calculated}))
+    if desired != calculated:
+        Invoice.objects.filter(pk=row.pk).update(invoice_total=desired)
+        row.refresh_from_db()
+    return row
 
 
 @pytest.mark.django_db
@@ -52,7 +84,7 @@ def test_invoice_clean_invalid_totals_raise():
 
     # Invalid: taxable_total=100, gst_total=0, tds_total=0, invoice_total=120
     # => 100 + 0 - 0 = 100, but invoice_total=120, diff=20 > 0.02
-    invoice = Invoice.objects.create(
+    invoice = Invoice(
         tenant=tenant,
         vendor=vendor,
         invoice_number='INV-002',
@@ -73,7 +105,7 @@ def test_invoice_clean_invalid_totals_raise():
 
 
 @pytest.mark.django_db
-def test_invoice_clean_boundary_ tolerance():
+def test_invoice_clean_boundary_tolerance():
     """Test clean() with difference at exactly 0.02 tolerance limit."""
     tenant = Tenant.objects.create(name='Test Company', workspace_key='test-dom-unif-boundary')
     vendor = Vendor.objects.create(tenant=tenant, name='Test Vendor', approved=True)
@@ -101,7 +133,7 @@ def test_invoice_clean_over_tolerance_raise():
     vendor = Vendor.objects.create(tenant=tenant, name='Test Vendor', approved=True)
 
     # diff = 0.03 (just over boundary) should FAIL (abs_diff > 0.02)
-    invoice = Invoice.objects.create(
+    invoice = Invoice(
         tenant=tenant,
         vendor=vendor,
         invoice_number='INV-004',
@@ -118,7 +150,7 @@ def test_invoice_clean_over_tolerance_raise():
 
 @pytest.mark.django_db
 def test_reconciliation_status_api_single(client, tenant, vendor):
-    """Test GET /api/v1/invoices/<id>/reconciliation-status/ single invoice endpoint."""
+    """Test GET /api/v1/invoices/<id>/reconciliation-status single invoice endpoint."""
     # Create invoice with valid totals
     invoice = Invoice.objects.create(
         tenant=tenant,
@@ -130,12 +162,9 @@ def test_reconciliation_status_api_single(client, tenant, vendor):
         tds_total=Decimal('0.00'),
     )
 
-    client.force_authenticate(user=tenant.owner if hasattr(tenant, 'owner') else User.objects.create_user(
-        username='test@test.com', email='test@test.com'
-    ))
 
     response = client.get(
-        f'/api/v1/invoices/{invoice.pk}/reconciliation-status/',
+        f'/api/v1/invoices/{invoice.pk}/reconciliation-status',
         HTTP_X_WORKSPACE=tenant.workspace_key,
     )
 
@@ -155,14 +184,14 @@ def test_reconciliation_status_api_single(client, tenant, vendor):
     assert 'payment_status' in data
 
     # Verify calculated total matches: taxable + gst - tds
-    assert data['calculated_total'] == float(invoice.taxable_total + invoice.gst_total - invoice.tds_total)
-    assert data['invoice_total'] == float(invoice.invoice_total)
-    assert abs(data['difference']) <= 0.02  # Within tolerance
+    assert Decimal(data['calculated_total']) == invoice.taxable_total + invoice.gst_total - invoice.tds_total
+    assert Decimal(data['invoice_total']) == invoice.invoice_total
+    assert abs(Decimal(data['difference'])) <= Decimal('0.02')  # Within tolerance
 
 
 @pytest.mark.django_db
 def test_reconciliation_status_api_summary(client, tenant, vendor):
-    """Test GET /api/v1/invoices/reconciliation-status/ summary endpoint."""
+    """Test GET /api/v1/invoices/reconciliation-status summary endpoint."""
     # Create multiple invoices - some valid, some invalid
     Invoice.objects.create(
         tenant=tenant,
@@ -184,20 +213,20 @@ def test_reconciliation_status_api_summary(client, tenant, vendor):
     )
 
     response = client.get(
-        '/api/v1/invoices/reconciliation-status/',
+        '/api/v1/invoices/reconciliation-status',
         HTTP_X_WORKSPACE=tenant.workspace_key,
     )
 
     assert response.status_code == HTTPStatus.OK
-    data = response.data
+    data = response.data['summary']
 
     # Verify summary fields
     assert 'total_invoices' in data
-    assert 'reconciled_count' in data
-    assert 'needs_attention_count' in data
-    assert 'problematic_count' in data
+    assert 'reconciled' in data
+    assert 'needs_attention' in data
+    assert 'problematic' in data
     assert 'reconciliation_rate' in data
-    assert 'top_10_discrepancies' in data
+    assert 'top_discrepancies' in response.data
 
     # Verify counts
     assert data['total_invoices'] >= 2
@@ -218,62 +247,39 @@ def test_dashboard_api_includes_domain_status(client, tenant, vendor):
     )
 
     response = client.get(
-        '/api/v1/invoices/dashboard/invoices/',
+        '/api/v1/invoices/dashboard/invoices',
         HTTP_X_WORKSPACE=tenant.workspace_key,
     )
 
     assert response.status_code == HTTPStatus.OK
-    data = response.data
+    data = response.data['summary']
 
     # Verify domain status fields per dashboard spec
     assert 'total_invoices' in data
-    assert 'reconciled_count' in data
-    assert 'needs_attention_count' in data
-    assert 'problematic_count' in data
+    assert 'reconciled' in data
+    assert 'needs_attention' in data
+    assert 'problematic' in data
     assert 'reconciliation_rate' in data
 
     # Verify status breakdown
-    assert 'status_breakdown' in data or 'statuses' in data
+    assert 'status_breakdown' in response.data
 
     # Top discrepancies should be present (empty list if all reconciled)
-    assert 'top_discrepancies' in data
+    assert 'top_discrepancies' in response.data
 
 
 @pytest.mark.django_db
 def test_financial_unlock_api(client, tenant, vendor):
-    """Test POST /api/v1/erp/records/{id}/unlock/ financial unlock mechanism."""
-    from erp.views import RecordUnlock
-
-    # Create invoice in APPROVED status (will be financially locked)
-    invoice = Invoice.objects.create(
-        tenant=tenant,
-        vendor=vendor,
-        invoice_number='INV-UNLOCK-001',
-        status=Invoice.Status.APPROVED,
-        invoice_total=Decimal('100.00'),
-        taxable_total=Decimal('100.00'),
-        gst_total=Decimal('0.00'),
-        tds_total=Decimal('0.00'),
-    )
-
-    # The save() method should have set financial_locked_at
-    assert invoice.financial_locked_at is not None
-
-    # Get ERP record ID (simplified - use invoice id as ERP record mapping)
-    erp_record_id = invoice.pk
-
-    # Need proper ERP client auth - skip if not properly configured
-    # This test verifies the unlock mechanism exists and is callable
-    from django.test import override_settings
-
-    # Test that the unlock endpoint pattern exists
-    from unittest.mock import patch
-
-    with patch('erp.views.RecordUnlock.as_view()') as mock_unlock:
-        # Verify the view class exists and has the right method
-        assert hasattr(RecordUnlock, 'post')
-        # Verify it's a class-based view
-        assert callable(RecordUnlock.post)
+    """Retired ERP endpoints cannot release an approved invoice's financial lock."""
+    invoice = Invoice.objects.create(tenant=tenant, vendor=vendor, invoice_number='LOCKED-API',
+        status=Invoice.Status.APPROVED, invoice_total=Decimal('100'), taxable_total=Decimal('100'))
+    locked_at = invoice.financial_locked_at
+    assert locked_at is not None
+    response = client.post(f'/api/v1/erp/records/{invoice.pk}/unlock',
+                           {'reason': 'Attempt to bypass financial review'}, format='json')
+    assert response.status_code == HTTPStatus.NOT_FOUND
+    invoice.refresh_from_db()
+    assert invoice.financial_locked_at == locked_at and invoice.status == Invoice.Status.APPROVED
 
 
 @pytest.mark.django_db
@@ -297,7 +303,7 @@ def test_domain_reconciliation_management_command_structure():
 
     command = Command()
     assert command.help is not None
-    assert command.args is None  # deprecated in Django 4.0+
+    assert command.create_parser('manage.py', 'check_domain_reconciliation').parse_args(['--all']).all is True
 
     # Verify add_arguments was called (command is properly structured)
     # This test ensures the command module can be imported and instantiated
@@ -315,13 +321,24 @@ def test_invoice_reconciliation_management_command_structure():
 
 
 @pytest.mark.django_db
-def test_unlock_single_invoice_management_command_structure():
-    """Test that unlock_single_invoice management command exists and is structured correctly."""
+def test_unlock_single_invoice_management_command_structure(tenant, vendor):
+    """The legacy CLI must fail closed rather than inventing an actor and clearing a lock."""
     from invoices.management.commands.unlock_single_invoice import Command
+    from django.core.management import call_command
+    from django.core.management.base import CommandError
+    from audit.models import AuditLog
 
     command = Command()
     assert command.help is not None
     assert command.__class__.__name__ == 'Command'
+    invoice = Invoice.objects.create(tenant=tenant, vendor=vendor, status=Invoice.Status.APPROVED,
+        invoice_total=Decimal('100'), taxable_total=Decimal('100'))
+    locked_at = invoice.financial_locked_at
+    with pytest.raises(CommandError, match='disabled'):
+        call_command('unlock_single_invoice', invoice=str(invoice.pk), reason='Correction requested')
+    invoice.refresh_from_db()
+    assert invoice.financial_locked_at == locked_at and invoice.status == Invoice.Status.APPROVED
+    assert not AuditLog.objects.filter(action='INVOICE_FINANCIAL_UNLOCK').exists()
 
 
 @pytest.mark.django_db
@@ -344,26 +361,17 @@ def test_unified_reconciliation_model_creation():
     )
 
     # Create UnifiedReconciliation record
-    uni_rec = UnifiedReconciliation.objects.create(
-        tenant=tenant,
-        invoice=invoice,
-        reconciliation_type=UnifiedReconciliation.ReconciliationType.INTERNAL,
-        status='PENDING',
-    )
+    uni_rec = UnifiedReconciliation.objects.get(tenant=tenant, invoice=invoice)
+    assert UnifiedReconciliation.objects.filter(tenant=tenant, invoice=invoice).count() == 1
 
     assert uni_rec.id is not None
     assert uni_rec.invoice == invoice
     assert uni_rec.reconciliation_type == UnifiedReconciliation.ReconciliationType.INTERNAL
     assert uni_rec.status == 'PENDING'
-    assert uni_rec.internal_calculated_total is not None  # Should be calculated from invoice fields
-    assert uni_rec.internal_invoice_total is not None
+    # The persisted internal summary starts pending and has no fabricated domain fields.
+    assert uni_rec.resolved_at is None
+    assert uni_rec.created_at is not None
 
-    # Test is_fully_reconciled method (should return False for new PENDING record)
-    assert uni_rec.is_fully_reconciled() is False
-
-    # Test get_priority_issues method
-    issues = uni_rec.get_priority_issues()
-    assert isinstance(issues, list)
 
 
 @pytest.mark.django_db
@@ -474,7 +482,8 @@ def test_reconciliation_coordinator_bank_reconciliation():
     assert 'status' in result
     assert 'suggestions' in result
     # Should return a status dict (placeholder or actual)
-    assert result['status'] in ['unknown', 'completed', 'needs_attention', 'error']
+    assert result['status'] == 'pending'
+    assert result['confirmed_amount'] == '0'
 
 
 @pytest.mark.django_db
@@ -540,7 +549,7 @@ def test_invoice_save_triggers_clean():
     vendor = Vendor.objects.create(tenant=tenant, name='Test Vendor', approved=True)
 
     # Create invoice with invalid totals
-    invoice = Invoice.objects.create(
+    invoice = Invoice(
         tenant=tenant,
         vendor=vendor,
         invoice_number='INV-SAVE-001',
@@ -585,7 +594,7 @@ def test_clean_method_error_message_format():
     tenant = Tenant.objects.create(name='Test Company', workspace_key='test-dom-unif-msg')
     vendor = Vendor.objects.create(tenant=tenant, name='Test Vendor', approved=True)
 
-    invoice = Invoice.objects.create(
+    invoice = Invoice(
         tenant=tenant,
         vendor=vendor,
         invoice_number='INV-MSG-001',
@@ -622,7 +631,7 @@ def test_multiple_invoices_domain_status(client, tenant, vendor):
 
     created_invoices = []
     for i, data in enumerate(invoices_data):
-        inv = Invoice.objects.create(
+        inv = legacy_source(
             tenant=tenant,
             vendor=vendor,
             invoice_number=f'INV-MIX-{i+1:03d}',
@@ -635,18 +644,18 @@ def test_multiple_invoices_domain_status(client, tenant, vendor):
 
     # Check dashboard summary
     response = client.get(
-        '/api/v1/invoices/reconciliation-status/',
+        '/api/v1/invoices/reconciliation-status',
         HTTP_X_WORKSPACE=tenant.workspace_key,
     )
 
     assert response.status_code == HTTPStatus.OK
-    data = response.data
+    data = response.data['summary']
 
     # Should have 4 invoices total
     assert data['total_invoices'] == 4
 
     # Should have some reconciled and some needing attention
-    assert data['reconciled_count'] + data['needs_attention_count'] + data['problematic_count'] <= 4
+    assert data['reconciled'] + data['needs_attention'] + data['problematic'] <= 4
 
     # Reconciliation rate should be calculable
     if data['total_invoices'] > 0:
@@ -743,7 +752,7 @@ def test_reconciliation_rate_calculation(client, tenant, vendor):
     """Test reconciliation rate percentage calculation in summary."""
     # Create 5 invoices: 3 valid, 2 invalid
     for i in range(3):
-        Invoice.objects.create(
+        legacy_source(
             tenant=tenant,
             vendor=vendor,
             invoice_number=f'INV-RATE-{i+1:03d}',
@@ -754,7 +763,7 @@ def test_reconciliation_rate_calculation(client, tenant, vendor):
         )
 
     for i in range(2):
-        Invoice.objects.create(
+        legacy_source(
             tenant=tenant,
             vendor=vendor,
             invoice_number=f'INV-RATE-INV-{i+1:03d}',
@@ -765,33 +774,67 @@ def test_reconciliation_rate_calculation(client, tenant, vendor):
         )
 
     response = client.get(
-        '/api/v1/invoices/reconciliation-status/',
+        '/api/v1/invoices/reconciliation-status',
         HTTP_X_WORKSPACE=tenant.workspace_key,
     )
 
     assert response.status_code == HTTPStatus.OK
-    data = response.data
+    data = response.data['summary']
 
     # 3 out of 5 = 60%
     assert data['reconciliation_rate'] == 60.0  # 3/5 * 100
 
     # Verify counts add up
-    total_check = data['reconciled_count'] + data['needs_attention_count'] + data['problematic_count']
+    total_check = data['reconciled'] + data['needs_attention'] + data['problematic']
     assert total_check == data['total_invoices']
 
 
 # Helper fixture for creating test clients
 @pytest.fixture
-def api_client_with_workspace():
-    """Create an API client authenticated for a tenant workspace."""
-    from django.contrib.auth import get_user_model
-    from rest_framework.test import APIClient
-
-    user = get_user_model().objects.create_user(
-        username='testuser@test.com',
-        email='testuser@test.com',
-        password='testpass123',
-    )
-    client = APIClient()
-    client.force_authenticate(user=user)
+def api_client_with_workspace(client):
+    """Retain the fixture alias with real workspace membership and headers."""
     return client
+
+
+@pytest.mark.django_db
+def test_bank_summary_requires_scoped_reviewed_evidence_and_uncancelled_payment(tenant, vendor):
+    from accounts.models import User
+    from invoices.services import ReconciliationCoordinator
+    from payments.models import Payment, PaymentAllocation
+    from phase3.models import BankStatement, BankTransaction
+    from django.utils import timezone
+
+    invoice = Invoice.objects.create(tenant=tenant, vendor=vendor, invoice_number='BANK-EVIDENCE',
+                                     taxable_total=100, invoice_total=100)
+    actor = User.objects.create_user(username='bank-evidence-reviewer')
+    payment = Payment.objects.create(tenant=tenant, vendor=vendor, amount=100, paid_at=timezone.localdate())
+    allocation = PaymentAllocation.objects.create(tenant=tenant, payment=payment, invoice=invoice, amount=100)
+    statement = BankStatement.objects.create(tenant=tenant, filename='synthetic.csv', content_hash='a'*64)
+    row = BankTransaction.objects.create(tenant=tenant, statement=statement, payment=payment,
+        transaction_date=timezone.localdate(), description='Synthetic bank debit', amount=-100, fingerprint='b'*64,
+        status=BankTransaction.Status.MATCHED)
+    assert ReconciliationCoordinator._reconcile_bank(invoice)['status'] == 'pending'
+    row.status = BankTransaction.Status.RECONCILED
+    row.save(update_fields=['status'])
+    assert ReconciliationCoordinator._reconcile_bank(invoice)['status'] == 'pending'
+    row.reviewed_by = actor
+    row.reconciled_at = timezone.now()
+    row.save(update_fields=['reviewed_by', 'reconciled_at'])
+    assert ReconciliationCoordinator._reconcile_bank(invoice)['status'] == 'completed'
+    from tenants.models import Tenant
+    foreign = Tenant.objects.create(name='Foreign bank evidence', workspace_key='foreign-bank-evidence')
+    # Simulate historical malformed evidence without weakening normal save checks.
+    BankTransaction.objects.filter(pk=row.pk).update(tenant=foreign)
+    assert ReconciliationCoordinator._reconcile_bank(invoice)['status'] == 'pending'
+    BankTransaction.objects.filter(pk=row.pk).update(tenant=tenant)
+    allocation.amount = 101
+    allocation.save(update_fields=['amount'])
+    assert ReconciliationCoordinator._reconcile_bank(invoice)['status'] == 'pending'
+    allocation.amount = 60
+    allocation.save(update_fields=['amount'])
+    assert ReconciliationCoordinator._reconcile_bank(invoice)['status'] == 'needs_attention'
+    allocation.amount = 100
+    allocation.save(update_fields=['amount'])
+    payment.cancelled_at = timezone.now()
+    payment.save(update_fields=['cancelled_at'])
+    assert ReconciliationCoordinator._reconcile_bank(invoice)['status'] == 'pending'

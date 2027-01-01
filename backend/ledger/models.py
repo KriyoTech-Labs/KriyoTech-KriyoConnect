@@ -17,10 +17,10 @@ from decimal import Decimal
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q, Sum
-from django.utils import timezone
 
 from accounts.models import User
 from tenants.models import Branch, Tenant
+from .guards import LedgerQuerySet, locked_record, validate_branch
 
 
 class AccountType(models.TextChoices):
@@ -62,6 +62,7 @@ class Account(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='ledger_accounts')
     branch = models.ForeignKey(Branch, null=True, blank=True, on_delete=models.PROTECT, related_name='ledger_accounts')
+    legal_company = models.ForeignKey('tenants.LegalCompany', null=True, blank=True, on_delete=models.PROTECT)
 
     # Account identification
     code = models.CharField(max_length=20)  # e.g., "1000", "4000", "5000"
@@ -107,6 +108,8 @@ class Account(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=['tenant', 'branch', 'code'], name='uniq_tenant_branch_account_code'),
+            models.UniqueConstraint(fields=['legal_company', 'code'], condition=Q(legal_company__isnull=False), name='uniq_company_account_code'),
+            models.CheckConstraint(condition=Q(legal_company__isnull=True) | Q(branch__isnull=True), name='company_account_has_no_branch'),
             models.CheckConstraint(condition=~Q(parent=models.F('id')), name='account_no_self_parent'),
         ]
         indexes = [
@@ -132,7 +135,28 @@ class Account(models.Model):
         if not self.normal_balance:
             debit_types = {AccountType.ASSET, AccountType.EXPENSE, AccountType.COGS}
             self.normal_balance = 'DEBIT' if self.account_type in debit_types else 'CREDIT'
-        super().save(*args, **kwargs)
+        using = kwargs.get('using') or self._state.db or 'default'
+        previous = type(self).objects.using(using).filter(pk=self.pk).first() if not self._state.adding else None
+        if previous and previous.legal_company_id != self.legal_company_id:
+            raise ValidationError('An existing account cannot change its company scope.')
+        if self.legal_company_id:
+            with locked_record(self, using) as (previous, _):
+                if self.branch_id or self.legal_company.tenant_id != self.tenant_id:
+                    raise ValidationError('Company accounts belong to one company in their workspace.')
+                if previous and previous.legal_company_id != self.legal_company_id:
+                    raise ValidationError('An existing account cannot change its company scope.')
+                if self.opening_balance:
+                    raise ValidationError('Company opening balances require a balanced opening journal.')
+                if previous and any(getattr(previous, name) != getattr(self, name) for name in ('code', 'account_type', 'normal_balance', 'parent_id')):
+                    raise ValidationError('Company account code, classification and hierarchy are fixed on creation.')
+                if self.parent_id:
+                    if self.parent_id == self.pk or self.parent.legal_company_id != self.legal_company_id or self.parent.account_type != self.account_type:
+                        raise ValidationError('Use a parent account in the same company and account type.')
+                    if self.is_active and not self.parent.is_active:
+                        raise ValidationError('An active account requires an active parent.')
+                    self.level = self.parent.level + 1
+                return super().save(*args, **kwargs)
+        return super().save(*args, **kwargs)
 
     @property
     def balance(self):
@@ -182,11 +206,15 @@ class JournalEntry(models.Model):
         OPENING_BALANCE = 'OPENING_BALANCE', 'Opening Balance'
         IMPORT = 'IMPORT', 'Imported'
 
+    objects = LedgerQuerySet.as_manager()
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='journal_entries')
     branch = models.ForeignKey(Branch, null=True, blank=True, on_delete=models.PROTECT, related_name='journal_entries')
 
     # Entry identification
+    book_company = models.ForeignKey('tenants.LegalCompany', null=True, blank=True, on_delete=models.PROTECT)
+    book_currency = models.CharField(max_length=3, blank=True)
     entry_number = models.CharField(max_length=50)  # e.g., "JE-2026-001"
     date = models.DateField()
     reference = models.CharField(max_length=200, blank=True)  # External reference
@@ -261,20 +289,39 @@ class JournalEntry(models.Model):
     def is_balanced(self):
         return self.total_debit == self.total_credit
 
+    def save(self, *args, **kwargs):
+        transition = kwargs.pop('_ledger_transition', False)
+        with locked_record(self, kwargs.get('using')) as (previous, using):
+            validate_branch(self, using)
+            if not transition and (self.book_company_id or self.book_currency):
+                raise ValidationError('Book identity is recorded by the posting service.')
+            if previous and previous.status in {self.Status.POSTED, self.Status.REVERSED}:
+                allowed = {'status', 'reversed_by', 'reversed_at', 'reversal_reason', 'updated_at'}
+                if not (transition and previous.status == self.Status.POSTED and self.status == self.Status.REVERSED):
+                    raise ValidationError('Posted journal entries are immutable; use a reversal.')
+                for field in self._meta.concrete_fields:
+                    if field.name not in allowed and getattr(previous, field.attname) != getattr(self, field.attname):
+                        raise ValidationError('A reversal cannot modify the original financial entry.')
+            elif self.status == self.Status.POSTED and not transition:
+                raise ValidationError('Use post() to validate and post the journal.')
+            elif not previous and self.status != self.Status.DRAFT:
+                raise ValidationError('New journals must start as drafts.')
+            if previous and previous.status != self.status and not transition and not (
+                previous.status == self.Status.DRAFT and self.status == self.Status.VOIDED
+            ):
+                raise ValidationError('Use a ledger service to change journal status.')
+            return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        with locked_record(self, kwargs.get('using')) as (previous, _):
+            if previous and previous.status in {self.Status.POSTED, self.Status.REVERSED}:
+                raise ValidationError('Posted journal entries cannot be deleted.')
+            return super().delete(*args, **kwargs)
+
     def post(self, user):
-        """Post the journal entry"""
-        if self.status != self.Status.DRAFT:
-            raise ValidationError('Only draft entries can be posted.')
-        self.clean()
-        self.status = self.Status.POSTED
-        self.posted_by = user
-        self.posted_at = timezone.now()
-        self.save(update_fields=['status', 'posted_by', 'posted_at', 'updated_at'])
+        from .posting import post_entry
 
-        # Update account balances (handled by signals or services)
-        from .services import update_account_balances_for_entry
-
-        update_account_balances_for_entry(self)
+        return post_entry(self, user)
 
     def reverse(self, user, reason):
         """Create a reversing entry"""
@@ -295,6 +342,8 @@ class JournalEntry(models.Model):
 
 class JournalEntryLine(models.Model):
     """Journal Entry Line - Individual debit/credit in a journal entry"""
+
+    objects = LedgerQuerySet.as_manager()
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='journal_entry_lines')
@@ -342,6 +391,40 @@ class JournalEntryLine(models.Model):
         side = 'Dr' if self.debit else 'Cr'
         amount = self.debit or self.credit
         return f'{self.account.code} - {side} {amount}'
+
+    def save(self, *args, **kwargs):
+        with locked_record(self, kwargs.get('using')) as (previous, using):
+            if previous and previous.journal_entry_id != self.journal_entry_id:
+                raise ValidationError('Journal lines cannot move to another journal.')
+            parent = JournalEntry.objects.using(using).select_for_update().get(pk=self.journal_entry_id)
+            if parent.status != JournalEntry.Status.DRAFT:
+                raise ValidationError('Only draft journal lines can be changed.')
+            account = Account.objects.using(using).get(pk=self.account_id)
+            if parent.tenant_id != self.tenant_id or account.tenant_id != self.tenant_id:
+                raise ValidationError('Journal lines and accounts must share the journal workspace.')
+            if account.branch_id not in {None, parent.branch_id}:
+                raise ValidationError('The account belongs to another branch.')
+            if account.legal_company_id and (not parent.branch_id or parent.branch.legal_company_id != account.legal_company_id):
+                raise ValidationError('The account belongs to another legal company.')
+            for name in ('debit', 'credit'):
+                value = getattr(self, name)
+                if isinstance(value, float):
+                    raise ValidationError('Use Decimal amounts, not floating point values.')
+                value = self._meta.get_field(name).clean(value, self)
+                if not value.is_finite():
+                    raise ValidationError('Journal amounts must be finite.')
+                setattr(self, name, value)
+            if not (self.debit > 0 and self.credit == 0 or self.credit > 0 and self.debit == 0):
+                raise ValidationError('Each line must have one positive debit or credit.')
+            return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        with locked_record(self, kwargs.get('using')) as (previous, using):
+            parent_id = previous.journal_entry_id if previous else self.journal_entry_id
+            parent = JournalEntry.objects.using(using).select_for_update().get(pk=parent_id)
+            if parent.status != JournalEntry.Status.DRAFT:
+                raise ValidationError('Only draft journal lines can be deleted.')
+            return super().delete(*args, **kwargs)
 
     @property
     def net_amount(self):
@@ -411,9 +494,12 @@ class FiscalPeriod(models.Model):
         CLOSED = 'CLOSED', 'Closed'
         LOCKED = 'LOCKED', 'Locked'
 
+    objects = LedgerQuerySet.as_manager()
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='fiscal_periods')
     branch = models.ForeignKey(Branch, null=True, blank=True, on_delete=models.PROTECT, related_name='fiscal_periods')
+    legal_company = models.ForeignKey('tenants.LegalCompany', null=True, blank=True, on_delete=models.PROTECT)
 
     name = models.CharField(max_length=50)  # e.g., "FY2026-Q1", "2026-01"
     period_start = models.DateField()
@@ -435,6 +521,8 @@ class FiscalPeriod(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=['tenant', 'branch', 'name'], name='uniq_fiscal_period_name'),
+            models.UniqueConstraint(fields=['legal_company', 'name'], condition=Q(legal_company__isnull=False), name='uniq_company_fiscal_period_name'),
+            models.CheckConstraint(condition=Q(legal_company__isnull=True) | Q(branch__isnull=True), name='company_period_has_no_branch'),
             models.CheckConstraint(
                 condition=models.Q(period_end__gte=models.F('period_start')), name='fiscal_period_valid_dates'
             ),
@@ -448,29 +536,79 @@ class FiscalPeriod(models.Model):
     def __str__(self):
         return f'{self.name} ({self.period_start} - {self.period_end})'
 
+    def save(self, *args, **kwargs):
+        transition = kwargs.pop('_ledger_transition', False)
+        with locked_record(self, kwargs.get('using')) as (previous, using):
+            validate_branch(self, using)
+            if self.period_end < self.period_start:
+                raise ValidationError('A fiscal period cannot end before it starts.')
+            if previous and previous.legal_company_id != self.legal_company_id:
+                raise ValidationError('An existing fiscal period cannot change its company scope.')
+            if self.legal_company_id:
+                if self.branch_id or self.legal_company.tenant_id != self.tenant_id:
+                    raise ValidationError('Company fiscal periods belong to one company in their workspace.')
+                if type(self).objects.using(using).filter(legal_company_id=self.legal_company_id,
+                        period_start__lte=self.period_end, period_end__gte=self.period_start).exclude(pk=self.pk).exists():
+                    raise ValidationError('Company fiscal periods cannot overlap.')
+                if previous and any(getattr(previous, name) != getattr(self, name) for name in ('period_start', 'period_end', 'fiscal_year', 'name')):
+                    raise ValidationError('Company fiscal period boundaries are fixed on creation.')
+            if not previous and self.status != self.Status.OPEN:
+                raise ValidationError('Create an open period, then close or lock it through its service.')
+            if previous:
+                if previous.status != self.status and not transition:
+                    raise ValidationError('Use close(), lock() or reopen() to change period status.')
+                if previous.status != self.Status.OPEN:
+                    for name in ('tenant_id', 'branch_id', 'period_start', 'period_end', 'fiscal_year', 'name', 'quarter', 'month'):
+                        if getattr(previous, name) != getattr(self, name):
+                            raise ValidationError('Closed fiscal-period definitions are immutable.')
+            return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        with locked_record(self, kwargs.get('using')) as (previous, _):
+            if previous and previous.status != self.Status.OPEN:
+                raise ValidationError('Closed or locked fiscal periods cannot be deleted.')
+            return super().delete(*args, **kwargs)
+
     def close(self, user):
-        if self.status != self.Status.OPEN:
-            raise ValidationError('Only open periods can be closed.')
-        self.status = self.Status.CLOSED
-        self.closed_by = user
-        self.closed_at = timezone.now()
-        self.save(update_fields=['status', 'closed_by', 'closed_at', 'updated_at'])
+        from .posting import transition_period
 
-        # Finalize account balances for this period
-        from .services import finalize_period_balances
+        return transition_period(self, 'close', user)
 
-        finalize_period_balances(self)
+    def lock(self, user=None):
+        from .posting import transition_period
 
-    def lock(self):
-        if self.status != self.Status.CLOSED:
-            raise ValidationError('Only closed periods can be locked.')
-        self.status = self.Status.LOCKED
-        self.save(update_fields=['status', 'updated_at'])
+        return transition_period(self, 'lock', user)
 
-    def reopen(self):
-        if self.status != self.Status.CLOSED:
-            raise ValidationError('Only closed periods can be reopened.')
-        self.status = self.Status.OPEN
-        self.closed_by = None
-        self.closed_at = None
-        self.save(update_fields=["status", "closed_by", "closed_at", "updated_at"])
+    def reopen(self, user=None):
+        from .posting import transition_period
+
+        return transition_period(self, 'reopen', user)
+
+
+class CompanyBook(models.Model):
+    legal_company = models.OneToOneField('tenants.LegalCompany', primary_key=True, on_delete=models.PROTECT, related_name='accounting_book')
+    starts_on = models.DateField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError('The company book start date is fixed after activation.')
+        return super().save(*args, **kwargs)
+
+
+class HistoricalJournalEvidence(models.Model):
+    journal = models.OneToOneField(JournalEntry, primary_key=True, on_delete=models.PROTECT, related_name='historical_book_evidence')
+    legal_company = models.ForeignKey('tenants.LegalCompany', on_delete=models.PROTECT)
+    currency = models.CharField(max_length=3)
+    fingerprint = models.CharField(max_length=64)
+    evidence_reference = models.CharField(max_length=200)
+    reviewed_by = models.ForeignKey(User, on_delete=models.PROTECT)
+    reviewed_at = models.DateTimeField(auto_now_add=True)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError('Historical accounting evidence is append-only.')
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError('Historical accounting evidence is append-only.')

@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django.conf import settings
 from django.core.paginator import Paginator
@@ -19,6 +19,7 @@ from tenants.models import Tenant
 from .billing import (
     GatewayError,
     GatewayUnavailable,
+    add_cycle,
     gateway_configured,
     razorpay_request,
     verify_checkout_signature,
@@ -236,7 +237,10 @@ class StandaloneProductTrialGrant(APIView):
             product=product,
         )
         if (
-            subscription.status == KriyoProductSubscription.Status.ACTIVE
+            subscription.status in {
+                KriyoProductSubscription.Status.ACTIVE,
+                KriyoProductSubscription.Status.GRACE_PERIOD,
+            }
             and standalone_subscription_access(subscription, now)
         ):
             return Response(
@@ -250,6 +254,7 @@ class StandaloneProductTrialGrant(APIView):
             "trial_ends_at": subscription.trial_ends_at.isoformat() if subscription.trial_ends_at else None,
         }
         subscription.status = KriyoProductSubscription.Status.TRIAL
+        subscription.billing_cycle = Subscription.Cycle.MONTHLY
         subscription.plan_code = plan["code"]
         subscription.plan_name = plan["name"]
         subscription.included_features = plan["included_features"]
@@ -324,6 +329,105 @@ def subscription_payload(subscription):
     }
 
 
+class StandalonePaidAssignmentInput(serializers.Serializer):
+    plan_code = serializers.SlugField(max_length=30)
+    billing_cycle = serializers.ChoiceField(choices=Subscription.Cycle.choices)
+    reason = serializers.CharField(min_length=8, max_length=500)
+    replace_existing = serializers.BooleanField(default=False)
+
+    def validate(self, attrs):
+        unknown = set(self.initial_data) - set(self.fields)
+        if unknown:
+            raise serializers.ValidationError({key: "Unknown field." for key in sorted(unknown)})
+        return attrs
+
+
+class StandaloneProductPaidAssignment(APIView):
+    permission_classes = [IsAdminStaff]
+    allowed_roles = [AdminStaff.Role.SUPER_ADMIN]
+
+    @transaction.atomic
+    def post(self, request, tenant_id, product):
+        product_solution(product)
+        serializer = StandalonePaidAssignmentInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        tenant = get_object_or_404(
+            Tenant.objects.select_for_update().filter(is_deleted=False), pk=tenant_id,
+        )
+        price = KriyoProductPrice.objects.select_for_update().filter(product=product).first()
+        plan = product_catalog_plan(price, data["plan_code"], active_only=True) if price else None
+        if not price or not price.active or not plan:
+            raise serializers.ValidationError({"plan_code": "Select an active, configured product plan."})
+        price_field = {
+            Subscription.Cycle.MONTHLY: "monthly_price",
+            Subscription.Cycle.QUARTERLY: "quarterly_price",
+            Subscription.Cycle.SEMI_ANNUAL: "semi_annual_price",
+            Subscription.Cycle.ANNUAL: "annual_price",
+        }[data["billing_cycle"]]
+        amount = plan.get(price_field, 0)
+        if not amount or amount <= 0:
+            raise serializers.ValidationError({
+                "billing_cycle": "Configure a positive price for this plan and billing cycle before assigning it.",
+            })
+        subscription = KriyoProductSubscription.objects.select_for_update().filter(
+            tenant=tenant, product=product,
+        ).first()
+        now = timezone.now()
+        if (
+            subscription
+            and subscription.status in {KriyoProductSubscription.Status.ACTIVE, KriyoProductSubscription.Status.GRACE_PERIOD}
+            and standalone_subscription_access(subscription, now)
+            and not data["replace_existing"]
+        ):
+            return Response({
+                "error": "This client already has paid product access. Confirm replacement to start a new access period immediately.",
+                "code": "replacement_required",
+            }, status=409)
+
+        def snapshot(value):
+            return {
+                key: item.isoformat() if hasattr(item, "isoformat") else item
+                for key, item in (subscription_payload(value) or {}).items()
+            }
+
+        previous = snapshot(subscription)
+        created = subscription is None
+        subscription = subscription or KriyoProductSubscription(tenant=tenant, product=product)
+        period_end = timezone.make_aware(datetime.combine(
+            add_cycle(timezone.localdate(now), data["billing_cycle"]), time.min,
+        ))
+        subscription.status = KriyoProductSubscription.Status.ACTIVE
+        subscription.billing_cycle = data["billing_cycle"]
+        subscription.currency = price.currency
+        subscription.price_amount = amount
+        subscription.price_revision = price.revision
+        subscription.plan_code = plan["code"]
+        subscription.plan_name = plan["name"]
+        subscription.included_features = list(plan["included_features"])
+        subscription.starts_at = now
+        subscription.current_period_end = period_end
+        subscription.next_billing_at = period_end
+        subscription.trial_ends_at = None
+        subscription.grace_ends_at = None
+        subscription.grant_reason = data["reason"]
+        subscription.granted_by = request.user
+        subscription.save()
+        AdminAuditLog.objects.create(
+            actor=request.user, actor_role=request.admin_staff.role,
+            action="PRODUCT_PLAN_ASSIGNED", tenant=tenant,
+            object_type="KriyoProductSubscription", object_id=str(subscription.pk),
+            reason=data["reason"], metadata={
+                "product": product, "previous": previous, "assignment": snapshot(subscription),
+                "replace_existing": data["replace_existing"], "payment_recorded": False,
+            },
+        )
+        return Response({
+            "tenant_id": str(tenant.pk), "product": product,
+            "subscription": subscription_payload(subscription), "payment_recorded": False,
+        }, status=201 if created else 200)
+
+
 class StandaloneProductMembership(BasePermission):
     def has_permission(self, request, view):
         product = view.kwargs.get("product")
@@ -360,6 +464,7 @@ class StandaloneProductBilling(APIView):
     def get(self, request, product):
         price = KriyoProductPrice.objects.filter(product=product).first()
         subscription = request.product_subscription
+        from .offline_product_payments import product_payment_row
         return Response({
             "product": product,
             "enabled": standalone_subscription_access(subscription),
@@ -370,6 +475,9 @@ class StandaloneProductBilling(APIView):
                 if plan.get("active")
             ] if price and price.active else [],
             "gateway_configured": gateway_configured(),
+            "payments": [product_payment_row(payment) for payment in Payment.objects.filter(
+                product_subscription=subscription, tenant=request.tenant,
+            ).select_related("offline_receipt").order_by("-created_at")[:100]] if subscription else [],
         })
 
     def post(self, request, product, action):
@@ -636,7 +744,7 @@ class StandaloneProductDashboard(APIView):
             for row in active_subscriptions
             if row.price_amount and standalone_subscription_access(row, now)
         )
-        month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        month_start = timezone.make_aware(datetime.combine(timezone.localdate(now).replace(day=1), time.min))
         current_month_collected = Payment.objects.filter(
             product_subscription__product=product,
             status=Payment.Status.PAID,
@@ -677,26 +785,13 @@ class StandaloneProductPayments(APIView):
         subscription = KriyoProductSubscription.objects.filter(
             pk=subscription_id,
             product=product,
+            tenant__is_deleted=False,
         ).first()
         if not subscription:
             raise NotFound("Product subscription not found.")
-        payments = Payment.objects.filter(product_subscription=subscription).order_by("-created_at")
+        from .offline_product_payments import assignment_balance, product_payment_row
+        payments = Payment.objects.filter(product_subscription=subscription).select_related("offline_receipt").order_by("-created_at")
         return Response({
-            "results": [{
-                "id": str(payment.pk),
-                "amount_paise": payment.amount,
-                "currency": payment.currency,
-                "status": payment.status,
-                "payment_method": payment.payment_method,
-                "razorpay_order_id": payment.razorpay_order_id,
-                "razorpay_payment_id": payment.razorpay_payment_id,
-                "offline_reference": payment.offline_reference,
-                "billing_cycle": payment.billing_cycle,
-                "plan_code": payment.product_plan_code,
-                "plan_name": payment.product_plan_name,
-                "price_revision": payment.product_price_revision,
-                "created_at": payment.created_at,
-                "paid_at": payment.paid_at,
-                "failure_reason": payment.failure_reason,
-            } for payment in payments],
+            "results": [product_payment_row(payment, admin=True) for payment in payments],
+            "assignment": assignment_balance(subscription),
         })

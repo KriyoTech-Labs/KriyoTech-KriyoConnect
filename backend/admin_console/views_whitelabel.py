@@ -172,7 +172,7 @@ class WhiteLabelDomainConfigView(APIView):
         if host in settings.KRIYOPAY_CORE_DOMAINS:
             return Response({'error': 'Not a custom domain'}, status=400)
 
-        wl = WhiteLabelConfig.objects.filter(custom_domain=host, domain_verified=True).select_related('tenant').first()
+        wl = WhiteLabelConfig.objects.filter(custom_domain=host, domain_verified=True, tenant__is_deleted=False).select_related('tenant').first()
 
         if not wl:
             return Response({'error': 'Domain not found or not verified'}, status=404)

@@ -9,6 +9,15 @@ PATH_ALIASES = {"/needs-attention": "/attention", "/integrations/gmail": "/integ
 # Notification producers attach an application route. Check its current
 # permissions because the user's role or plan can change after delivery.
 DESTINATION_ACCESS = {
+    '/organization-approvals': (None, {'OWNER'}),
+    '/support-access': (None, {'OWNER'}),
+    '/support-center': (None, None),
+    "/healthcare/cashless": ("healthcare_claims", {"OWNER", "FINANCE", "AUDITOR"}),
+    "/healthcare/discharge": ("healthcare", {"OWNER", "FINANCE", "APPROVER", "AUDITOR", "HR", "STORE", "EMPLOYEE"}),
+    "/healthcare/automation": ("healthcare", {"OWNER", "FINANCE", "STORE", "AUDITOR"}),
+    "/healthcare/portal": ("healthcare", {"OWNER", "FINANCE", "APPROVER", "AUDITOR", "HR", "EMPLOYEE", "STORE"}),
+    "/healthcare/administration": ("healthcare", {"OWNER", "FINANCE", "APPROVER", "AUDITOR", "HR", "EMPLOYEE", "STORE"}),
+    "/healthcare/hospital": ("healthcare", {"OWNER", "FINANCE", "APPROVER", "AUDITOR", "HR", "EMPLOYEE", "STORE"}),
     "/": (None, None),
     "/attention": (None, None),
     "/notifications": (None, None),

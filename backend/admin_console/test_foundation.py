@@ -191,7 +191,7 @@ def test_refund_intent_history_is_admin_only_and_replay_is_read_only(records, se
 def test_balances_include_approved_notes_and_ignore_cancelled_payments(records):
     tenant, user, _ = records
     vendor = Vendor.objects.create(tenant=tenant, name='Supplier', approved=True)
-    inv = Invoice.objects.create(tenant=tenant, vendor=vendor, invoice_total=100, status='PAYMENT_READY')
+    inv = Invoice.objects.create(tenant=tenant, vendor=vendor, taxable_total=100, invoice_total=100, status='PAYMENT_READY')
     for kind, amount in [('CREDIT', 10), ('DEBIT', 5)]:
         CreditDebitNote.objects.create(
             tenant=tenant, invoice=inv, kind=kind, note_number=kind, amount=amount, reason='OTHER', status='APPROVED'

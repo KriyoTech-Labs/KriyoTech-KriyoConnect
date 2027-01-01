@@ -15,8 +15,10 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
+from rest_framework import serializers
 
 from accounts.permissions import HasTenantMembership
+from partners.services import frontend_link
 from config.branch_scope import scope_to_selected_branch
 from fleet_trips.models import FleetDeliveryAttempt
 from .models import ShipmentAccessLink, FleetTrip, FleetTripManifestItem, FleetTripStop, FleetExceptionCase, TransportInvoice, TripDeliveryProof, TransportOrder
@@ -75,6 +77,13 @@ def scoped_shipment_summary(link):
             "pod_pdf_available": False, "delivery_proof_available": False, "invoice_available": False}
 
 
+class ShipmentLinkInput(serializers.Serializer):
+    trip_id = serializers.UUIDField()
+    notify_email = serializers.EmailField(required=False, allow_blank=True, default='')
+    notify_phone = serializers.RegexField(r'\A\+[1-9]\d{7,14}\Z', required=False, allow_blank=True, default='')
+    consent_note = serializers.CharField(max_length=500, required=False, allow_blank=True, default='')
+
+
 class ShipmentLinks(APIView):
     permission_classes = [HasTenantMembership]
 
@@ -96,6 +105,12 @@ class ShipmentLinks(APIView):
     def post(self, request):
         if request.membership.role not in EDIT_ROLES:
             return Response({'error': 'Fleet edit access required.'}, status=403)
+        serializer = ShipmentLinkInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        trip_id = serializer.validated_data['trip_id']
+        email = serializer.validated_data['notify_email']
+        phone = serializer.validated_data['notify_phone']
+        consent = serializer.validated_data['consent_note']
         try:
             if email:validate_email(email)
         except ValidationError:return Response({"error":"Enter a valid notification email."},status=400)

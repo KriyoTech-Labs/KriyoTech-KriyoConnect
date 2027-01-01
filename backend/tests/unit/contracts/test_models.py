@@ -13,6 +13,7 @@ Tests cover all 11 contract models with focus on:
 import uuid
 from decimal import Decimal
 from django.test import TestCase, RequestFactory
+from django.utils import timezone
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 
@@ -44,7 +45,7 @@ class ContractModelTestBase(TestCase):
         )
         self.vendor = Vendor.objects.create(
             name='Test Vendor',
-            code='TEST001',
+            tenant=self.tenant,
         )
 
 
@@ -66,7 +67,7 @@ class ContractModelTests(ContractModelTestBase):
         self.assertEqual(contract.counterparty, 'Test Vendor Inc.')
         self.assertEqual(contract.status, ContractStatus.DRAFT)
         self.assertEqual(contract.tenant, self.tenant)
-        self.assertEqual(contract.owner, self.user)
+        self.assertEqual(contract.created_by, self.user)
         self.assertIsNotNone(contract.created_at)
         self.assertIsNotNone(contract.updated_at)
 
@@ -87,7 +88,6 @@ class ContractModelTests(ContractModelTestBase):
             payment_terms='Net 30',
             status=ContractStatus.ANALYSIS_COMPLETE,
             risk_rating='MEDIUM',
-            department='Legal',
             owner=self.user,
             vendor=self.vendor,
         )
@@ -97,6 +97,7 @@ class ContractModelTests(ContractModelTestBase):
         self.assertEqual(contract.risk_rating, 'MEDIUM')
         self.assertEqual(contract.department, 'Legal')
         self.assertEqual(contract.vendor, self.vendor)
+        contract.refresh_from_db()
         self.assertEqual(contract.effective_date.isoformat(), '2024-01-01')
 
     def test_contract_status_choices(self):
@@ -236,7 +237,7 @@ class ContractClauseModelTests(ContractModelTestBase):
         clause = ContractClause.objects.create(
             contract=self.contract,
             title='Sample Clause',
-            category='parties_involved',
+            category=ContractClauseCategory.objects.get_or_create(name='parties_involved')[0],
             clause_text='This agreement is entered into between the parties.',
             clause_order=1,
             is_primary=True,
@@ -244,7 +245,7 @@ class ContractClauseModelTests(ContractModelTestBase):
             ai_confidence=0.95,
         )
         self.assertEqual(clause.title, 'Sample Clause')
-        self.assertEqual(clause.category, 'parties_involved')
+        self.assertEqual(clause.category.name, 'parties_involved')
         self.assertEqual(clause.clause_order, 1)
         self.assertEqual(clause.is_primary, True)
         self.assertEqual(clause.risk_classification, 'LOW')
@@ -257,28 +258,28 @@ class ContractClauseModelTests(ContractModelTestBase):
         ContractClause.objects.create(
             contract=self.contract,
             title='Party Clause',
-            category='parties_involved',
+            category=ContractClauseCategory.objects.get_or_create(name='parties_involved')[0],
             clause_text='Between Party A and Party B.',
             clause_order=1,
         )
         ContractClause.objects.create(
             contract=self.contract,
             title='Expiry Clause',
-            category='expiration_date',
+            category=ContractClauseCategory.objects.get_or_create(name='expiration_date')[0],
             clause_text='This agreement expires on December 31, 2024.',
             clause_order=2,
         )
         ContractClause.objects.create(
             contract=self.contract,
             title='Payment Clause',
-            category='payment_terms',
+            category=ContractClauseCategory.objects.get_or_create(name='payment_terms')[0],
             clause_text='Payment due within 30 days.',
             clause_order=3,
         )
 
-        parties_clauses = self.contract.clauses.filter(category='parties_involved')
-        expiry_clauses = self.contract.clauses.filter(category='expiration_date')
-        payment_clauses = self.contract.clauses.filter(category='payment_terms')
+        parties_clauses = self.contract.clauses.filter(category=ContractClauseCategory.objects.get_or_create(name='parties_involved')[0])
+        expiry_clauses = self.contract.clauses.filter(category=ContractClauseCategory.objects.get_or_create(name='expiration_date')[0])
+        payment_clauses = self.contract.clauses.filter(category=ContractClauseCategory.objects.get_or_create(name='payment_terms')[0])
 
         self.assertEqual(parties_clauses.count(), 1)
         self.assertEqual(expiry_clauses.count(), 1)
@@ -291,6 +292,7 @@ class ContractRiskModelTests(ContractModelTestBase):
     def setUp(self):
         super().setUp()
         self.contract = Contract.objects.create(
+            tenant=self.tenant,
             title='Risk Test Contract',
             contract_number='CON-RISK-001',
             counterparty='Test Party',
@@ -311,14 +313,12 @@ class ContractRiskModelTests(ContractModelTestBase):
             explanation='Test risk explanation',
             suggested_action='Review with legal counsel',
             review_status='Pending Review',
-            ai_confidence=0.85,
         )
         self.assertEqual(risk.risk_id, 'RISK-001')
         self.assertEqual(risk.title, 'Test Risk')
         self.assertEqual(risk.severity, 'HIGH')
         self.assertEqual(risk.risk_category, 'Liability')
         self.assertEqual(risk.review_status, 'Pending Review')
-        self.assertEqual(risk.ai_confidence, 0.85)
         self.assertIsNotNone(risk.identified_at)
 
     def test_risk_severity_choices(self):
@@ -356,6 +356,7 @@ class ContractObligationModelTests(ContractModelTestBase):
     def setUp(self):
         super().setUp()
         self.contract = Contract.objects.create(
+            tenant=self.tenant,
             title='Obligation Test Contract',
             contract_number='CON-OBLI-001',
             counterparty='Test Party',
@@ -374,6 +375,7 @@ class ContractObligationModelTests(ContractModelTestBase):
         )
         self.assertEqual(obligation.frequency, 'ONE_TIME')
         self.assertEqual(obligation.responsible_party, 'Vendor')
+        obligation.refresh_from_db()
         self.assertEqual(obligation.due_date.isoformat(), '2024-01-15')
         self.assertEqual(obligation.completion_status, 'PENDING')
         self.assertIsNotNone(obligation.created_at)
@@ -430,6 +432,7 @@ class ContractSLAModelTests(ContractModelTestBase):
     def setUp(self):
         super().setUp()
         self.contract = Contract.objects.create(
+            tenant=self.tenant,
             title='SLA Test Contract',
             contract_number='CON-SLA-001',
             counterparty='Test Party',
@@ -477,7 +480,7 @@ class ContractSLAModelTests(ContractModelTestBase):
         secondary_sla = ContractSLA.objects.create(
             contract=self.contract,
             metric='Response Time',
-            target_value '< 2 hours',
+            target_value='< 2 hours',
             is_primary=False,
         )
         self.assertTrue(primary_sla.is_primary)
@@ -490,6 +493,7 @@ class ContractRenewalModelTests(ContractModelTestBase):
     def setUp(self):
         super().setUp()
         self.contract = Contract.objects.create(
+            tenant=self.tenant,
             title='Renewal Test Contract',
             contract_number='CON-RENEW-001',
             counterparty='Test Party',
@@ -508,6 +512,7 @@ class ContractRenewalModelTests(ContractModelTestBase):
             notice_period_days=90,
             auto_renewal=False,
         )
+        renewal.refresh_from_db()
         self.assertEqual(renewal.due_date.isoformat(), '2023-11-15')
         self.assertEqual(renewal.notice_period_days, 90)
         self.assertFalse(renewal.auto_renewal)

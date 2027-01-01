@@ -32,6 +32,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import { AdminAttentionQueue } from "@/components/admin/attention-queue";
+import { PlatformOverview } from "@/components/admin/platform-workspace";
 import { AnalyticEcommerce } from "@/mantis";
 const SubscriptionChart = dynamic(
   () =>
@@ -67,6 +68,17 @@ const money = (value: number) =>
     maximumFractionDigits: 2,
   }).format(value / 100);
 export default function AdminDashboardPage() {
+  const staff = useAdminIdentity();
+  if (
+    staff &&
+    ["SECURITY_ADMIN", "INFRA_ADMIN", "AUDITOR"].includes(staff.role)
+  ) {
+    return <PlatformOverview />;
+  }
+  return <AdministrationOverview />;
+}
+
+function AdministrationOverview() {
   const { t } = useLanguage();
   const staff = useAdminIdentity(),
     canOnboard = Boolean(
@@ -254,6 +266,9 @@ export default function AdminDashboardPage() {
         )
       )}
       <AdminAttentionQueue revision={attentionRevision} />
+      {staff?.capabilities?.includes("overview.read") && (
+        <PlatformOverview embedded />
+      )}
       {data && (
         <>
           <Card className="min-w-0 rounded-xl shadow-sm">

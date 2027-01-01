@@ -17,9 +17,10 @@ from vendors.services import TransientExtractionError
 
 
 @pytest.fixture
-def job(db, monkeypatch):
+def job(db, monkeypatch, settings):
     # These task recovery tests exercise extraction retries/claims, not plan setup.
     monkeypatch.setattr('admin_console.services.has_feature', lambda tenant, feature: True)
+    settings.INVOICE_EXTRACTION_PROVIDER = 'rules'
     tenant = Tenant.objects.create(name='Extraction reliability', workspace_key='reliability')
     document = Document.objects.create(
         tenant=tenant,
@@ -30,7 +31,7 @@ def job(db, monkeypatch):
         size_bytes=100,
     )
     invoice = Invoice.objects.create(tenant=tenant, document=document, status='EXTRACTING')
-    extraction = ExtractionResult.objects.create(tenant=tenant, invoice=invoice, status='QUEUED')
+    extraction = ExtractionResult.objects.create(tenant=tenant, invoice=invoice, status='QUEUED', provider='rules')
     return invoice, extraction
 
 
@@ -38,7 +39,7 @@ def provider(monkeypatch, effect):
     mocked = (
         Mock(side_effect=effect) if callable(effect) or isinstance(effect, Exception) else Mock(return_value=effect)
     )
-    monkeypatch.setattr('invoices.tasks.get_extraction_provider', lambda: SimpleNamespace(extract=mocked))
+    monkeypatch.setattr('invoices.tasks.extract_rule_invoice', mocked)
     return mocked
 
 

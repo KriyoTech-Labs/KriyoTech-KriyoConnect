@@ -20,7 +20,9 @@ def test_retired_reseller_tokens_cannot_enter_kriyopay():
 def test_reseller_endpoints_are_retired_and_hints_do_not_select_schema():
     client = APIClient()
     for path in ("/api/v1/platform/partners", "/api/v1/admin/brand", "/api/v1/brand", "/api/v1/resellers/retired-reseller/brand"):
-        assert client.get(path).status_code == 404
+        response = client.get(path, follow=True)
+        # The generic invoice detail router captures /brand/ and requires auth.
+        assert response.status_code == (401 if path == '/api/v1/brand' else 404)
     assert client.get("/api/v1/health", HTTP_X_PARTNER="retired-reseller").status_code == 200
     assert branding()["product_name"] == "KriyoConnect"
     assert "partner=" not in frontend_link("/login")

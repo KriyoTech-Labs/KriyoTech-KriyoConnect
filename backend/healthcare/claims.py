@@ -18,6 +18,19 @@ ZERO = Decimal("0")
 Status = InsuranceClaim.Status
 
 
+def create_claim(policy, actor, data):
+    """Shared creation boundary for claims UI and acknowledged cashless invoices."""
+    Branch.objects.select_for_update().get(pk=policy.branch_id)
+    values = dict(data)
+    source = values.pop("source_reference")
+    if InsuranceClaim.objects.filter(policy__branch_id=policy.branch_id, policy__department=policy.department,
+        policy__insurer_id=policy.insurer_id, source_reference=source).exists():
+        raise ValidationError("This payer already has a claim for the source reference in this department.")
+    claim = InsuranceClaim.objects.create(policy=policy, source_reference=source, **values)
+    activity(claim, actor, "CREATED")
+    return claim
+
+
 def rule(code, passed, message, expected="", actual="", blocking=True):
     return RuleCheck(code, "PASS" if passed else "FAIL" if blocking else "WARN",
                      message=message, expected=expected, actual=actual, is_blocking=blocking).to_dict()
@@ -57,6 +70,13 @@ def validation_checks(claim):
                      "Net claim value must equal the mapped rate multiplied by service quantity.",
                      tariff["expected"], claim.expected_amount),
             ])
+    from .cashless_services import claim_binding
+    try:
+        claim_binding(claim)
+        bound = True
+    except ValidationError:
+        bound = False
+    checks.append(rule("CASHLESS_BINDING", bound, "Retain the current cashless allocation, consent and approval evidence when linked."))
     return checks
 
 
@@ -66,10 +86,13 @@ def activity(claim, actor, action, reference="", detail=None):
                             action=f"healthcare.claim.{action.lower()}", object_type="insurance_claim", object_id=str(claim.pk))
 
 
-def move(claim, actor, version, action, reference="", reason="", submitted_on=None):
+def move(claim, actor, version, action, reference="", reason="", submitted_on=None, cashless_review=False):
     if claim.version != version:
         raise ValidationError("This claim changed. Refresh it before submitting.")
     status = claim.status
+    from .cashless_models import CashlessCase
+    if CashlessCase.objects.filter(claim=claim).exists() and not cashless_review and (action == "REJECT" or status == Status.REJECTED and action in {"VALIDATE", "SUBMIT"}):
+        raise ValidationError("Record cashless denial evidence and appeal/resubmission in the Cashless Insurance workspace.")
     checks = []
     submission_date = None
     if action == "VALIDATE" and status in {Status.DRAFT, Status.READY, Status.REJECTED}:
@@ -119,6 +142,13 @@ def move(claim, actor, version, action, reference="", reason="", submitted_on=No
         if claim.tariff_service_code:
             from contracts.tariffs import resolve_tariff
             detail["submitted_evidence"]["tariff"] = resolve_tariff(claim, frozen=False)
+        from .cashless_services import claim_binding, document_snapshot
+        cashless = claim_binding(claim)
+        if cashless:
+            detail["submitted_evidence"]["cashless"] = {"case": str(cashless.pk), "final_request": str(cashless.final_request_id),
+                "insurer_amount": str(cashless.insurer_amount), "invoice_total": str(cashless.invoice_total),
+                "invoice_reference": cashless.invoice.reference, "encounter_reference": cashless.encounter.reference,
+                "documents": [document_snapshot(row) for row in cashless.documents.order_by("created_at")]}
     if reason:
         detail["reason"] = reason
     activity(claim, actor, action, reference, detail)
@@ -184,6 +214,10 @@ def journal_checks(claim, settlement, journal):
 
 
 def propose_settlement(claim, actor, version, journal_id=None, **data):
+    from ledger.guards import lock_books
+    lock_books(claim.policy.branch.tenant_id)
+    from .cashless_services import settlement_binding
+    settlement_binding(claim, data["cash_account_id"], data["receivable_account_id"], journal_id)
     if claim.version != version or claim.status != Status.SUBMITTED:
         raise ValidationError("Refresh the submitted claim before recording a receipt.")
     validate_settlement_date(claim, data["received_on"])
@@ -231,6 +265,10 @@ def propose_settlement(claim, actor, version, journal_id=None, **data):
 
 
 def confirm_settlement(claim, settlement, actor, version):
+    from ledger.guards import lock_books
+    lock_books(claim.policy.branch.tenant_id)
+    from .cashless_services import settlement_binding
+    settlement_binding(claim, settlement.cash_account_id, settlement.receivable_account_id, settlement.journal_id)
     if claim.version != version or claim.status != Status.SUBMITTED or settlement.confirmed_at or settlement.cancelled_at:
         raise ValidationError("Refresh the submitted claim before reconciling the receipt.")
     if settlement.created_by_id == actor.pk:
@@ -266,6 +304,8 @@ def confirm_settlement(claim, settlement, actor, version):
 
 
 def cancel_settlement(claim, settlement, actor, version, reference):
+    from ledger.guards import lock_books
+    lock_books(claim.policy.branch.tenant_id)
     if claim.version != version or settlement.confirmed_at or settlement.cancelled_at:
         raise ValidationError("Only a current, pending receipt can be cancelled.")
     journal = JournalEntry.objects.select_for_update().get(pk=settlement.journal_id)

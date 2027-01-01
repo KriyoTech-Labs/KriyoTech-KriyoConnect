@@ -13,8 +13,12 @@ type Page<T> = { results: T[]; count: number; next: string | null; previous: str
 type Rule = { id: number; name: string; department: string; trigger: string; assignee: string; enabled: boolean };
 type Task = { id: number; name: string; department: string; source: string; trigger: string; assignee: string; assignee_id: string; due_on: string; status: string; version: number };
 type Reviewer = { id: string; email: string; role: string };
+type History = { id: string; rule: string; action: string; created_at: string; details: { created?: number; enabled?: boolean } };
 const triggers = { REVENUE_EXCEPTION: "Revenue exception detected", MAINTENANCE_DUE: "Maintenance due", CALIBRATION_DUE: "Calibration due",
-  CONTRACT_EXPIRING: "Contract expiring" };
+  CONTRACT_EXPIRING: "Contract expiring", INVOICE_UNMATCHED: "Invoice unmatched", CLAIM_REJECTED: "Claim rejected",
+  CLAIM_OVERDUE: "Claim overdue", SETTLEMENT_RECEIVED: "Confirmed settlement received", STOCK_LOW: "Shared stock low",
+  BATCH_EXPIRING: "Shared batch expiring", CREDENTIAL_EXPIRING: "Credential expiring", APPOINTMENT_CREATED: "Appointment created",
+  SYNC_FAILED: "Synchronization failed", ASSET_BREAKDOWN: "Open asset downtime", WORK_ORDER_OVERDUE: "Work order overdue", PRICE_MISMATCH: "Procurement price mismatch" };
 
 export default function AutomationPage() {
   const access = useContext(WorkspaceAccessContext);
@@ -24,6 +28,7 @@ export default function AutomationPage() {
   const [rulePage, rulesPage] = useState(1);
   const [taskPage, tasksPage] = useState(1);
   const [reviewerPage, reviewersPage] = useState(1);
+  const [historyPage, historiesPage] = useState(1);
   const [busy, working] = useState(false);
   const [notice, notify] = useState("");
   const [error, fail] = useState("");
@@ -33,6 +38,7 @@ export default function AutomationPage() {
   const writable = allowed && access?.workspace_writable !== false && ["OWNER", "FINANCE"].includes(access?.role ?? "");
   const rules = useData<Page<Rule>>(allowed ? `automation?${query}&page=${rulePage}` : null, revision);
   const tasks = useData<Page<Task>>(allowed ? `automation/tasks?${query}&page=${taskPage}` : null, revision);
+  const history = useData<Page<History>>(allowed ? `automation/history?${query}&page=${historyPage}` : null, revision);
   const reviewers = useData<Page<Reviewer>>(writable && options.data?.department_admin ? `automation/reviewers?page=${reviewerPage}` : null, revision);
 
   async function change(path: string, body: object, method = "POST") {
@@ -51,7 +57,7 @@ export default function AutomationPage() {
   return <main className="mx-auto max-w-screen-2xl space-y-5 px-4 py-5 sm:px-6">
     <OverviewHeader access={access} section="automation" />
     <Load state={options}>{(data) => <Field label="Branch"><UiSelect value={branch} onChange={(event) => {
-      setBranch(event.target.value); rulesPage(1); tasksPage(1); select(null);
+      setBranch(event.target.value); rulesPage(1); tasksPage(1); historiesPage(1); select(null);
     }}><option value="">All accessible branches</option>{data.branches.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</UiSelect></Field>}</Load>
     {notice && <UiAlert role="status">{notice}</UiAlert>}
     {error && <UiAlert role="alert">{error}</UiAlert>}
@@ -82,12 +88,20 @@ export default function AutomationPage() {
       </>}</Load>
       {writable && branch && <form className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => {
         event.preventDefault();
-        void change("automation", Object.fromEntries(new FormData(event.currentTarget)));
+        const data = Object.fromEntries(new FormData(event.currentTarget));
+        for (const key of ["minimum_difference", "escalate_to"]) if (!data[key]) delete data[key];
+        void change("automation", data);
       }}>
         <Field label="Rule name"><UiInput name="name" required /></Field>
         <Field label="Department code"><UiInput name="department" required /></Field>
         <Field label="Trigger"><UiSelect name="trigger">{Object.entries(triggers).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</UiSelect></Field>
         <Field label="Reviewer membership ID"><UiInput name="assignee" required list="healthcare-reviewers" /></Field>
+        <Field label="In-app notification"><UiSelect name="notify"><option value="false">Off</option><option value="true">On</option></UiSelect></Field>
+        <Field label="Escalation reviewer membership"><UiInput name="escalate_to" list="healthcare-reviewers" /></Field>
+        <Field label="Escalate days after due date"><UiInput name="escalate_after_days" type="number" min="1" max="90" defaultValue="7" /></Field>
+        <Field label="Minimum revenue discrepancy"><UiInput name="minimum_difference" type="number" min="0" step="0.01" /></Field>
+        <Field label="Prepare authorized report"><UiSelect name="report"><option value="">None</option>
+          {["revenue", "exceptions", "assets", "claims", "budgets"].map((id) => <option key={id} value={id}>{id}</option>)}</UiSelect></Field>
         <Field label="Look ahead days"><UiInput name="lookahead_days" type="number" min="0" max="180" defaultValue="0" required /></Field>
         <Field label="Task due in days"><UiInput name="due_days" type="number" min="0" max="90" defaultValue="3" required /></Field>
         <UiButton type="submit" disabled={busy}>Create automation</UiButton>
@@ -97,6 +111,15 @@ export default function AutomationPage() {
         <datalist id="healthcare-reviewers">{data.results.map((row) => <option key={row.id} value={row.id}>{row.email} · {row.role}</option>)}</datalist>
         <Pagination data={data} number={reviewerPage} update={reviewersPage} />
       </>}</Load>}
+    </WorkspacePanelBody></WorkspacePanel>
+    <WorkspacePanel><WorkspacePanelBody className="space-y-4"><h2>Automation history</h2>
+      <Load state={history}>{(data) => <>
+        <Table headings={["Recorded", "Rule", "Action", "Outcome"]} rows={data.results.map((row) => [
+          new Date(row.created_at).toLocaleString(), row.rule, row.action.replace(/^healthcare\./, "").replaceAll("_", " "),
+          row.details.created !== undefined ? `${row.details.created} tasks created` :
+            row.details.enabled !== undefined ? (row.details.enabled ? "Enabled" : "Disabled") : "Recorded",
+        ])} /><Pagination data={data} number={historyPage} update={historiesPage} />
+      </>}</Load>
     </WorkspacePanelBody></WorkspacePanel>
   </main>;
 }

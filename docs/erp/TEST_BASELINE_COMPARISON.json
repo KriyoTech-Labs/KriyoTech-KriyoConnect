@@ -1,0 +1,41 @@
+{
+  "before": {
+    "passed": 688,
+    "failed": 168,
+    "error": 15,
+    "skipped": 1
+  },
+  "after": {
+    "passed": 709,
+    "failed": 168,
+    "error": 15,
+    "skipped": 1
+  },
+  "previously_passing_now_failing": [],
+  "previously_failing_now_passing": [],
+  "added": {
+    "ledger/test_posting.py::test_close_blocks_posting_reopen_invalidates_snapshots_and_lock_is_final": "passed",
+    "ledger/test_posting.py::test_company_close_snapshots_branch_and_shared_accounts": "passed",
+    "ledger/test_posting.py::test_company_period_takes_precedence_and_other_branches_do_not_block": "passed",
+    "ledger/test_posting.py::test_concurrent_close_and_post_produce_a_consistent_snapshot": "passed",
+    "ledger/test_posting.py::test_concurrent_line_edit_and_post_cannot_commit_an_unbalanced_posting": "passed",
+    "ledger/test_posting.py::test_concurrent_numbering_and_reversal_are_unique": "passed",
+    "ledger/test_posting.py::test_concurrent_post_requests_post_once": "passed",
+    "ledger/test_posting.py::test_finance_role_and_branch_checks_are_enforced_in_service": "passed",
+    "ledger/test_posting.py::test_invalid_journal_never_posts[empty]": "passed",
+    "ledger/test_posting.py::test_invalid_journal_never_posts[foreign_account]": "passed",
+    "ledger/test_posting.py::test_invalid_journal_never_posts[foreign_line]": "passed",
+    "ledger/test_posting.py::test_invalid_journal_never_posts[inactive_account]": "passed",
+    "ledger/test_posting.py::test_invalid_journal_never_posts[unbalanced]": "passed",
+    "ledger/test_posting.py::test_post_and_close_roll_back_when_side_effects_fail": "passed",
+    "ledger/test_posting.py::test_post_recomputes_stale_totals_and_audits_once": "passed",
+    "ledger/test_posting.py::test_posted_headers_lines_and_closed_period_bounds_cannot_be_edited": "passed",
+    "ledger/test_posting.py::test_reconstructed_instance_cannot_overwrite_or_delete_posted_records": "passed",
+    "ledger/test_posting.py::test_reversal_cannot_enter_closed_period_and_requires_reason": "passed",
+    "ledger/test_posting.py::test_reversal_rolls_back_original_and_new_journal_on_audit_failure": "passed",
+    "ledger/test_posting.py::test_reversal_uses_current_period_and_retains_original_amounts": "passed",
+    "ledger/test_posting.py::test_serializer_cannot_post_or_change_period_status_and_creates_numbered_draft": "passed"
+  },
+  "removed": [],
+  "scope": "Outcome comparison only. Existing failed tests can still hide additional defects; failure causes are not proven identical."
+}

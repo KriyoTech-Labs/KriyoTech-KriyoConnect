@@ -120,13 +120,14 @@ def test_purchase_order_branch_scoping_and_isolation():
     assert resp_s.status_code == HTTPStatus.CREATED
     po_south_id = resp_s.data['id']
 
-    # 7. User North tries to access User South's PO -> rejected 403
+    # 7. Scoped lookups hide another branch's PO and leave it unchanged.
     resp_unauthorized_patch = client_north.patch(
         '/api/v1/purchase-orders',
         {'purchase_order_id': po_south_id, 'action': 'submit'},
         format='json',
     )
-    assert resp_unauthorized_patch.status_code == HTTPStatus.FORBIDDEN
+    assert resp_unauthorized_patch.status_code == HTTPStatus.NOT_FOUND
+    assert PurchaseOrder.objects.get(pk=po_south_id).status == PurchaseOrder.Status.DRAFT
 
     # 8. Corporate owner (unscoped) lists POs -> sees both branches
     client_owner = APIClient(HTTP_X_WORKSPACE=tenant.workspace_key)

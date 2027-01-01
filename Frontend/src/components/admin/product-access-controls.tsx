@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Switch } from "@/components/ui/switch";
@@ -42,6 +43,7 @@ const subscriptionLabels: Record<string, string> = {
 const companyAccessProducts = [
   ...iconProducts,
   { slug: "kriyohr", name: "KriyoHR" },
+  { slug: "healthcare", name: "KriyoHealth" },
 ] as const;
 
 export function ProductAccessControls({
@@ -50,7 +52,10 @@ export function ProductAccessControls({
   summary,
   onSaved,
   onGranted,
-}: ProductAccessScope & { onSaved?: (products: ProductAccess) => void; onGranted?: () => void }) {
+}: ProductAccessScope & {
+  onSaved?: (products: ProductAccess) => void;
+  onGranted?: () => void;
+}) {
   const { t } = useLanguage();
   const isSuperAdmin = useAdminIdentity()?.role === "SUPER_ADMIN";
   const endpoint = companyId
@@ -114,22 +119,40 @@ export function ProductAccessControls({
     setError("");
     setMessage("");
     try {
-      const response = await apiFetch(`/admin/companies/${encodeURIComponent(companyId)}/products/kriyohr/trial`, {
-        method: "POST",
-        body: JSON.stringify({ trial_days: Number(trialDays), reason: reason.trim() }),
-      });
+      const response = await apiFetch(
+        `/admin/companies/${encodeURIComponent(companyId)}/products/kriyohr/trial`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            trial_days: Number(trialDays),
+            reason: reason.trim(),
+          }),
+        },
+      );
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || body.detail || "Could not grant the KriyoHR trial.");
-      const updated: ProductAccess = { ...products, kriyohr: { enabled: true, source: "product_subscription" } };
+      if (!response.ok)
+        throw new Error(
+          body.error || body.detail || "Could not grant the KriyoHR trial.",
+        );
+      const updated: ProductAccess = {
+        ...products,
+        kriyohr: { enabled: true, source: "product_subscription" },
+      };
       setProducts(updated);
       onSaved?.(updated);
       onGranted?.();
       setGrantOpen(false);
       setReason("");
       setTrialDays("14");
-      setMessage("KriyoHR trial granted. The client can refresh their workspace to see HR.");
+      setMessage(
+        "KriyoHR trial granted. The client can refresh their workspace to see HR.",
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not grant the KriyoHR trial.");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not grant the KriyoHR trial.",
+      );
     } finally {
       setBusy(false);
     }
@@ -219,7 +242,15 @@ export function ProductAccessControls({
                       </span>
                     </div>
                   )}
-                  {!access ? (
+                  {companyId &&
+                  (slug === "kriyocrm" || slug === "healthcare") ? (
+                    <Link
+                      href={`/admin-console/${slug === "kriyocrm" ? "crm" : "healthcare"}-dashboard?tenant=${encodeURIComponent(companyId)}`}
+                      className="text-xs font-medium text-forest underline"
+                    >
+                      {t("Assign plan / manage access")}
+                    </Link>
+                  ) : !access ? (
                     <span className="text-xs text-slate-600">
                       {t("Unavailable")}
                     </span>
@@ -232,7 +263,7 @@ export function ProductAccessControls({
                       <button
                         type="button"
                         className="text-xs font-medium text-forest underline"
-                        onClick={() => setGrantOpen(open => !open)}
+                        onClick={() => setGrantOpen((open) => !open)}
                       >
                         {t("Grant a KriyoHR trial to activate")}
                       </button>
@@ -253,7 +284,7 @@ export function ProductAccessControls({
                       }
                       onChange={(event) =>
                         void save(
-                          slug,
+                          slug as ProductSlug,
                           event.target.value === "inherit"
                             ? null
                             : event.target.value === "true",
@@ -277,7 +308,9 @@ export function ProductAccessControls({
                       aria-label={`${name} ${t("access")}`}
                       checked={access.enabled}
                       disabled={busy}
-                      onCheckedChange={(enabled) => void save(slug, enabled)}
+                      onCheckedChange={(enabled) =>
+                        void save(slug as ProductSlug, enabled)
+                      }
                     />
                   )}
                 </li>
@@ -292,18 +325,51 @@ export function ProductAccessControls({
           </p>
         )
       )}
-      {grantOpen && companyId && <form onSubmit={grantTrial} className="mt-4 grid gap-3 rounded-xl border border-line bg-slate-50 p-4 sm:grid-cols-2">
-        <label className="text-xs font-semibold text-slate-700">{t("Trial days")}
-          <input type="number" min={1} max={365} required value={trialDays} onChange={event => setTrialDays(event.target.value)} className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm"/>
-        </label>
-        <label className="text-xs font-semibold text-slate-700">{t("Grant reason")}
-          <input required minLength={8} maxLength={500} value={reason} onChange={event => setReason(event.target.value)} className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm"/>
-        </label>
-        <div className="flex gap-2 sm:col-span-2">
-          <button disabled={busy} className="rounded-lg bg-forest px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t("Grant KriyoHR Trial")}</button>
-          <button type="button" onClick={() => setGrantOpen(false)} className="rounded-lg border border-line px-3 py-2 text-sm">{t("Cancel")}</button>
-        </div>
-      </form>}
+      {grantOpen && companyId && (
+        <form
+          onSubmit={grantTrial}
+          className="mt-4 grid gap-3 rounded-xl border border-line bg-slate-50 p-4 sm:grid-cols-2"
+        >
+          <label className="text-xs font-semibold text-slate-700">
+            {t("Trial days")}
+            <input
+              type="number"
+              min={1}
+              max={365}
+              required
+              value={trialDays}
+              onChange={(event) => setTrialDays(event.target.value)}
+              className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="text-xs font-semibold text-slate-700">
+            {t("Grant reason")}
+            <input
+              required
+              minLength={8}
+              maxLength={500}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm"
+            />
+          </label>
+          <div className="flex gap-2 sm:col-span-2">
+            <button
+              disabled={busy}
+              className="rounded-lg bg-forest px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              {t("Grant KriyoHR Trial")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setGrantOpen(false)}
+              className="rounded-lg border border-line px-3 py-2 text-sm"
+            >
+              {t("Cancel")}
+            </button>
+          </div>
+        </form>
+      )}
       {message && (
         <p role="status" className="mt-2 text-xs text-forest">
           {t(message)}

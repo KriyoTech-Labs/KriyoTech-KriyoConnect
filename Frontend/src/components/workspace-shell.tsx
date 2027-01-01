@@ -100,7 +100,10 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const hidden =
     publicIdentityPath(pathname) ||
     pathname === "/integrations/gmail/callback" ||
-    pathname.startsWith("/admin-console");
+    pathname === "/organization-approvals" ||
+    pathname.startsWith("/admin-console") ||
+    pathname === "/super-admin" ||
+    pathname.startsWith("/super-admin/");
 
   useEffect(() => {
     setSavedWorkspaceKey(workspaceKey());

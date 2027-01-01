@@ -189,7 +189,7 @@ class WorkOrderInput(serializers.ModelSerializer):
         model = AssetWorkOrder
         fields = (
             "id", "kind", "status", "scheduled_date", "completed_date", "vendor_name", "reference",
-            "expenditure", "notes", "version",
+            "expenditure", "notes", "version", "supplier_invoice",
         )
         read_only_fields = fields
 

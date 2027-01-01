@@ -12,7 +12,7 @@ def hr_assignment_for_path(path):
     """Map employee facing HR routes to permissions an HR admin can grant."""
     path = path.split('/api/v1/hr/', 1)[-1].strip('/')
     assignments = {
-        'VIEW_LEAVE': ('leave',),
+        'VIEW_LEAVE': ('leave', 'loans'),
         'VIEW_PAYROLL': ('payroll', 'tax-declarations'),
         'VIEW_PERFORMANCE': ('performance', 'certifications', 'surveys', 'training'),
         'SET_GOALS': ('goals',),
@@ -26,7 +26,7 @@ def hr_assignment_for_path(path):
         'HOLIDAY_CALENDAR_ACCESS': ('holidays',),
         'ANNOUNCEMENT_ACCESS': ('announcements',),
         'GATE_PASS_ACCESS': ('gate-passes',),
-        'HR_SELF_SERVICE': ('helpdesk', 'grievances'),
+        'HR_SELF_SERVICE': ('helpdesk', 'grievances', 'assets', 'forms', 'onboarding'),
     }
     matches = sorted(
         ((len(root), feature) for feature, roots in assignments.items()
@@ -57,6 +57,8 @@ class KriyoHRBillingMembership(BasePermission):
             raise PermissionDenied(self.message)
         request.tenant = membership.tenant
         request.membership = membership
+        from admin_console.platform_telemetry import activity_context
+        activity_context(request, membership.tenant, hr_feature_for_path(request.path))
         request.kriyohr_subscription = workspace_hr_subscription(membership.tenant)
         if membership.role == Membership.Role.EMPLOYEE:
             employee = HREmployee.objects.filter(

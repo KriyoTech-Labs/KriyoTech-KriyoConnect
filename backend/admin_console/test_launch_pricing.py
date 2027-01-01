@@ -15,7 +15,7 @@ def test_launch_price_review_is_previewable_audited_and_preserves_financial_hist
     custom = Plan.objects.create(name='Negotiated', slug='negotiated', monthly_price=123456)
     tenant = Tenant.objects.create(name='Price review', workspace_key='price-review')
     subscription = Subscription.objects.create(tenant=tenant, plan=plan, status='ACTIVE')
-    feature = Feature.objects.get(key='fleet_fuel')
+    feature, _ = Feature.objects.get_or_create(key='fleet_fuel', defaults={'name': 'Fuel management'})
     feature.monthly_price = 99900
     feature.save(update_fields=['monthly_price'])
     grant = PlanFeature.objects.create(plan=plan, feature=feature, enabled=False)
@@ -47,7 +47,7 @@ def test_launch_price_review_is_previewable_audited_and_preserves_financial_hist
     call_command("apply_launch_pricing", apply=True, stdout=StringIO())
     plan.refresh_from_db(); feature.refresh_from_db(); custom.refresh_from_db()
     pending.refresh_from_db(); invoice.refresh_from_db(); subscription.refresh_from_db(); grant.refresh_from_db()
-    assert (plan.monthly_price, plan.quarterly_price, plan.annual_price) == PLAN_PRICES["starter"]
+    assert (plan.monthly_price, plan.quarterly_price, plan.semi_annual_price, plan.annual_price) == PLAN_PRICES["starter"]
     assert feature.monthly_price == 19900 and feature.price_basis == "VEHICLE"
     assert custom.monthly_price == 123456
     assert pending.amount == 750000 and pending.status == 'PENDING'

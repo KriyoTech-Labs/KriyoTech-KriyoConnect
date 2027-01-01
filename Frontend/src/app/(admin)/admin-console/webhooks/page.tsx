@@ -27,6 +27,7 @@ import {
   UiText,
 } from "@/components/admin/admin-ui";
 import { apiFetch } from "@/lib/api";
+import { useDialogs } from "@/components/dialogs";
 import {
   Search,
   Plus,
@@ -179,6 +180,7 @@ const pctColor = (val: number | null | undefined) =>
         : "text-slate-500";
 
 export default function WebhooksPage() {
+  const { confirm } = useDialogs();
   const { t } = useLanguage();
   const [webhooks, setWebhooks] = useState<WebhookEndpoint[]>([]);
   const [loading, setLoading] = useState(true);
@@ -340,7 +342,11 @@ export default function WebhooksPage() {
   };
 
   const confirmDelete = async (webhookId: string) => {
-    if (!confirm("Are you sure you want to delete this webhook?")) return;
+    if (!(await confirm("Delete this webhook? Active deliveries and retries will stop.", {
+      title: "Delete webhook",
+      confirmLabel: "Delete",
+      variant: "danger",
+    }))) return;
     setBusy(true);
     try {
       const response = await apiFetch(`/admin/webhooks/${webhookId}`, {

@@ -62,46 +62,72 @@ def stage(connection, actor, key, records):
 
 
 @transaction.atomic
-def apply_job(pk, actor=None):
-    job = HealthcareSyncJob.objects.select_for_update().select_related("connection__branch__tenant", "created_by").get(pk=pk)
+def apply_job(pk, actor=None, skip_existing=False, resolution_reference=""):
+    job = HealthcareSyncJob.objects.select_related("connection__branch__tenant", "created_by").get(pk=pk)
     if job.status == "APPLIED":
         return job
-    if job.status not in {"STAGED", "RETRY"}:
+    if job.status not in {"STAGED", "RETRY"} and not (skip_existing and job.status == "DEAD_LETTER"):
         raise ValidationError("Only staged or retryable jobs can be applied.")
     tenant = job.branch.tenant
     member = Membership.objects.filter(tenant=tenant, user=actor or job.created_by, is_active=True, user__is_active=True, role__in=FINANCE).first()
     if not member:
         raise PermissionDenied("The synchronization owner no longer has access.")
+    member = Membership.objects.select_for_update().select_related("user").get(pk=member.pk)
+    if not member.is_active or not member.user.is_active or member.role not in FINANCE:
+        raise PermissionDenied("The synchronization owner's current membership no longer permits imports.")
+    job = HealthcareSyncJob.objects.select_for_update().select_related("connection__branch__tenant").get(pk=pk)
+    if job.status == "APPLIED":
+        return job
+    if job.status not in {"STAGED", "RETRY"} and not (skip_existing and job.status == "DEAD_LETTER"):
+        raise ValidationError("Only staged or retryable jobs can be applied.")
     from accounts.workspace_access import workspace_is_operational
     from admin_console.services import entitlements_for
-    context = SimpleNamespace(tenant=tenant, membership=member, user=member.user, query_params={"branch": str(job.branch_id)})
+    context = SimpleNamespace(tenant=tenant, membership=member, user=member.user, query_params={"branch": str(job.branch_id)}, headers={}, META={})
     require_module(context, "integrations")
     if (not workspace_is_operational(tenant) or not job.branch.active
         or not entitlements_for(tenant)["features"].get("healthcare", {}).get("enabled")
         or not scoped(HealthcareConnection, context).filter(pk=job.connection_id).exists()):
         raise PermissionDenied("Current workspace, branch or department access blocks this synchronization.")
     require_departments(context, job.branch, {job.department})
+    records = job.records
+    skipped = []
+    if skip_existing:
+        if member.user_id == job.created_by_id or len(resolution_reference.strip()) < 8:
+            raise PermissionDenied("A different finance reviewer must provide a source-conflict resolution reference.")
+        from .models import ServiceEvent
+        existing = set(ServiceEvent.objects.filter(branch=job.branch, source=job.connection.pk.hex,
+            source_id__in=[row["source_id"] for row in records]).values_list("source_id", flat=True))
+        skipped = [row["source_id"] for row in records if row["source_id"] in existing]
+        records = [row for row in records if row["source_id"] not in existing]
     job.attempts += 1
     try:
         with transaction.atomic():
-            validator = EventRow(data=job.records, many=True)
+            validator = EventRow(data=records, many=True)
             validator.is_valid(raise_exception=True)
             job.result = import_events(job.branch, member.user, validator.validated_data)
+            if skip_existing:
+                job.result.update(skipped_source_references=skipped, resolution_reference=resolution_reference)
         job.status, job.error, job.next_attempt = "APPLIED", "", None
     except ValidationError:
         job.status = "DEAD_LETTER" if job.attempts >= 5 else "RETRY"
         job.error = "Source validation or replay conflict requires review. Correct the source and stage a new synchronization key."
         job.next_attempt = timezone.now() + timedelta(minutes=2 ** job.attempts) if job.status == "RETRY" else None
     job.save(update_fields=["attempts", "result", "status", "error", "next_attempt"])
+    from audit.models import AuditLog
+    AuditLog.objects.create(tenant=tenant, branch=job.branch, actor=member.user, action="healthcare.integration.applied" if job.status == "APPLIED" else "healthcare.integration.retry_recorded",
+        object_type="healthcare_sync_job", object_id=str(job.pk), metadata={"status": job.status, "attempt": job.attempts, "skipped": len(skipped), "resolution_reference": resolution_reference})
     return job
 
 
 class ConnectionInput(serializers.ModelSerializer):
     credentials = serializers.JSONField(write_only=True, required=False)
+    endpoint = serializers.CharField(max_length=1000, required=False, allow_blank=True)
     class Meta:
         model = HealthcareConnection
-        fields = ["name", "department", "adapter", "endpoint", "mappings", "interval_minutes", "credentials"]
+        fields = ["name", "department", "adapter", "endpoint", "records_path", "mappings", "interval_minutes", "credentials"]
     def validate(self, data):
+        data.setdefault("interval_minutes", 60)
+        data.setdefault("mappings", {key: key for key in EventRow.Meta.fields if key not in {"source", "department"}})
         if not 5 <= data["interval_minutes"] <= 10080:
             raise ValidationError("Schedule intervals must be between 5 minutes and 7 days.")
         if not isinstance(data["mappings"], dict) or any(key not in EventRow.Meta.fields or not isinstance(value, str)
@@ -118,11 +144,14 @@ class IntegrationAPI(HealthcareAPI):
 
 class Connections(IntegrationAPI):
     def get(self, request):
+        from .adapters import capabilities
         return page(request, scoped(HealthcareConnection, request).order_by("name"), lambda row: {
             "id": row.pk, "name": row.name, "department": row.department, "adapter": row.adapter,
             "endpoint": row.endpoint, "mappings": row.mappings, "enabled": row.enabled, "version": row.version,
+            "records_path": row.records_path,
             "interval_minutes": row.interval_minutes, "status": row.status, "last_run": row.last_run,
-            "remote_pull_available": row.adapter in {"REST", "FHIR"}, "has_credentials": bool(row.encrypted_credentials)})
+            "last_error": row.last_error, "consecutive_failures": row.consecutive_failures,
+            "remote_pull_available": capabilities(row), "has_credentials": bool(row.encrypted_credentials)})
 
     @transaction.atomic
     def post(self, request):
@@ -132,8 +161,9 @@ class Connections(IntegrationAPI):
         data = inputs(ConnectionInput, request.data)
         require_departments(request, branch, {data["department"]})
         secret = data.pop("credentials", {})
-        if not isinstance(secret, dict) or set(secret) - {"bearer_token"}:
-            raise ValidationError("Only a bearer_token credential is supported by the read-only transport.")
+        if (not isinstance(secret, dict) or set(secret) - {"bearer_token", "username", "password"}
+            or any(not isinstance(value, str) or len(value) > 8192 for value in secret.values())):
+            raise ValidationError("Use bounded bearer-token or SFTP username/password credentials.")
         try:
             encrypted = encrypt(secret) if secret else ""
         except ERPError as error:
@@ -149,45 +179,54 @@ class ConnectionAction(IntegrationAPI):
         self.require(FINANCE)
         lock_department_scope(request)
         row = get_object_or_404(scoped(HealthcareConnection, request).select_for_update(), pk=pk)
-        action = serializers.ChoiceField(choices=["ENABLE", "DISABLE", "PULL", "STAGE"]).run_validation(request.data.get("action"))
+        action = serializers.ChoiceField(choices=["ENABLE", "DISABLE", "PULL", "STAGE", "ROTATE_CREDENTIALS"]).run_validation(request.data.get("action"))
+        if action == "ROTATE_CREDENTIALS":
+            if row.version != serializers.IntegerField().run_validation(request.data.get("version")):
+                raise ValidationError("Refresh the integration before changing credentials.")
+            secret = request.data.get("credentials")
+            if (not isinstance(secret, dict) or not secret or set(secret) - {"bearer_token", "username", "password"}
+                or any(not isinstance(value, str) or not value or len(value) > 8192 for value in secret.values())):
+                raise ValidationError("Provide supported replacement credentials.")
+            try:
+                row.encrypted_credentials = encrypt(secret)
+            except ERPError as error:
+                raise ValidationError(str(error)) from None
+            row.version += 1
+            row.save(update_fields=["encrypted_credentials", "version"])
+            audit(request, row, "integration.credentials_rotated")
+            return Response({"version": row.version, "has_credentials": True})
         if action in {"ENABLE", "DISABLE"}:
             if row.version != serializers.IntegerField().run_validation(request.data.get("version")):
                 raise ValidationError("Refresh the integration before changing its schedule.")
-            if action == "ENABLE" and (row.adapter not in {"REST", "FHIR"} or not row.endpoint):
-                raise ValidationError("Only configured read-only REST/FHIR pulls support automatic schedules. Other adapters use staged financial records.")
+            from .adapters import capabilities
+            if action == "ENABLE" and not capabilities(row):
+                raise ValidationError("Configure an available read-only pull adapter before enabling its schedule.")
             row.enabled, row.version = action == "ENABLE", row.version+1
+            row.status = "SCHEDULED" if row.enabled else "PAUSED"
             row.next_run = timezone.now() if row.enabled else None
-            row.save(update_fields=["enabled", "version", "next_run"])
+            row.save(update_fields=["enabled", "version", "next_run", "status"])
             audit(request, row, "integration.toggled")
             return Response({"enabled": row.enabled})
         key = serializers.UUIDField().run_validation(request.data.get("idempotency_key"))
         records = request.data.get("records")
+        if action == "STAGE" and row.adapter == "HL7" and "message" in request.data:
+            from .adapters import hl7_financial_records
+            records = hl7_financial_records(request.data["message"])
         if action == "STAGE" and request.FILES.get("file"):
             from .revenue import parsed_file
             records = parsed_file(request.FILES["file"])
         if action == "PULL":
             records = pull_records(row)
         job = stage(row, request.user, key, records)
+        row.status, row.last_run = "STAGED", timezone.now()
+        row.save(update_fields=["status", "last_run"])
         audit(request, row, "integration.staged")
         return Response({"id": job.pk, "status": job.status}, status=201)
 
 
 def pull_records(connection):
-    if connection.adapter not in {"REST", "FHIR"} or not connection.endpoint:
-        raise ValidationError("This adapter requires an approved source-side export staged as financial records.")
-    try:
-        secret = credentials(connection)
-        headers = {"Accept": "application/fhir+json" if connection.adapter == "FHIR" else "application/json"}
-        if secret.get("bearer_token"):
-            headers["Authorization"] = "Bearer " + secret["bearer_token"]
-        payload = remote_request(connection.endpoint, headers=headers)
-    except ERPError as error:
-        raise ValidationError(str(error)) from None
-    if connection.adapter == "FHIR":
-        if payload.get("resourceType") != "Bundle":
-            raise ValidationError("The configured FHIR endpoint must return a JSON Bundle.")
-        return [entry.get("resource", {}) for entry in payload.get("entry", [])]
-    return payload.get("records")
+    from .adapters import pull
+    return pull(connection)
 
 
 class SyncJobs(IntegrationAPI):
@@ -196,8 +235,19 @@ class SyncJobs(IntegrationAPI):
             "id": row.pk, "connection": row.connection_id, "status": row.status, "records": len(row.records),
             "attempts": row.attempts, "error": row.error, "result": row.result, "next_attempt": row.next_attempt})
 
+    @transaction.atomic
     def post(self, request, pk):
         self.require(FINANCE)
-        get_object_or_404(scoped(HealthcareSyncJob, request), pk=pk)
-        row = apply_job(pk, request.user)
+        lock_department_scope(request)
+        row = get_object_or_404(scoped(HealthcareSyncJob, request).select_for_update(), pk=pk)
+        action = serializers.ChoiceField(choices=["APPLY", "DISCARD", "RETAIN_EXISTING"]).run_validation(request.data.get("action", "APPLY"))
+        if action == "DISCARD":
+            if row.status not in {"STAGED", "RETRY", "DEAD_LETTER"}:
+                raise ValidationError("Only unapplied records can be discarded.")
+            row.status, row.next_attempt = "CANCELLED", None
+            row.save(update_fields=["status", "next_attempt"])
+            audit(request, row, "integration.discarded")
+            return Response({"status": row.status})
+        reference = serializers.CharField(max_length=100).run_validation(request.data.get("reference")) if action == "RETAIN_EXISTING" else ""
+        row = apply_job(pk, request.user, skip_existing=action == "RETAIN_EXISTING", resolution_reference=reference)
         return Response({"status": row.status, "result": row.result, "error": row.error})

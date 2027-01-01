@@ -16,12 +16,13 @@ from .services import entitlements_for
 
 @pytest.mark.django_db
 def test_solution_package_prices_and_access_are_explicit_and_replay_safe():
-    Feature.objects.get_or_create(key="payment_tracking", defaults={"name": "Payment tracking"})
+    call_command("seed_admin_catalog", stdout=StringIO())
     call_command("seed_solution_plans", stdout=StringIO())
-    for slug in ("reconcile", "settleview", "transport", "driverfinance", "procure", "invoiceflow"):
+    for slug in ("reconcile", "settleview", "transport", "driverfinance"):
         plan = Plan.objects.get(slug=slug)
-        assert (plan.monthly_price, plan.quarterly_price, plan.annual_price) == PLAN_PRICES[slug]
+        assert (plan.monthly_price, plan.quarterly_price, plan.semi_annual_price, plan.annual_price) == PLAN_PRICES[slug]
         assert plan.user_limit == 5 and plan.invoice_limit == 0
+    assert not Plan.objects.filter(slug__in=("procure", "invoiceflow")).exists()
     enabled = lambda slug: set(PlanFeature.objects.filter(plan__slug=slug, enabled=True).values_list("feature__key", flat=True))
     assert enabled("reconcile") == {"payment_tracking", "bank_reconciliation", "payments", "settlements", "credit_debit_notes", "advanced_reports", "exports", "audit"}
     assert enabled("settleview") == {"payment_tracking", "settlement_review", "bank_reconciliation", "advanced_reports", "exports", "audit", "notifications"}
@@ -31,7 +32,7 @@ def test_solution_package_prices_and_access_are_explicit_and_replay_safe():
         "driver_scorecards", "driver_safety_events", "driver_bonuses", "driver_analytics",
         "bank_payouts", "upi_virtual_accounts", "settlements",
     }
-    assert AdminAuditLog.objects.filter(action="SOLUTION_PLAN_CREATED").count() == 6
+    assert AdminAuditLog.objects.filter(action="SOLUTION_PLAN_CREATED").count() == 4
     plan = Plan.objects.get(slug="transport")
     plan.monthly_price = 123400; plan.save(update_fields=["monthly_price"])
     PlanFeature.objects.filter(plan=plan, feature__key="fleet_fuel").update(enabled=False)
@@ -39,7 +40,7 @@ def test_solution_package_prices_and_access_are_explicit_and_replay_safe():
     plan.refresh_from_db()
     assert plan.monthly_price == 123400
     assert not PlanFeature.objects.get(plan=plan, feature__key="fleet_fuel").enabled
-    assert AdminAuditLog.objects.filter(action="SOLUTION_PLAN_CREATED").count() == 6
+    assert AdminAuditLog.objects.filter(action="SOLUTION_PLAN_CREATED").count() == 4
 
 
 @pytest.mark.django_db
@@ -48,8 +49,8 @@ def test_chatbot_rollout_updates_named_plans_and_preserves_company_overrides():
     feature = Feature.objects.get(key='ai_copilot')
     starter = Plan.objects.get(slug='starter')
     starter_row = PlanFeature.objects.get(plan=starter, feature=feature)
-    assert starter_row.enabled
-    assert PlanFeature.objects.get(plan__slug="professional", feature=feature).enabled
+    assert not starter_row.enabled  # Current seed excludes the optional AI module.
+    assert not PlanFeature.objects.get(plan__slug="professional", feature=feature).enabled
     assert not PlanFeature.objects.get(plan__slug="trial", feature=feature).enabled
     PlanFeature.objects.filter(pk=starter_row.pk).update(enabled=False, limit_value=50, limit_period="month")
     Feature.objects.filter(pk=feature.pk).update(monthly_price=23400)
@@ -69,7 +70,7 @@ def test_chatbot_rollout_updates_named_plans_and_preserves_company_overrides():
     starter.refresh_from_db()
     assert starter_row.enabled and (starter_row.limit_value, starter_row.limit_period) == (50, 'month')
     assert feature.name == 'AI Operations Copilot & Chatbot' and feature.monthly_price == 23400
-    assert (starter.monthly_price, starter.quarterly_price, starter.annual_price) == PLAN_PRICES['starter']
+    assert (starter.monthly_price, starter.quarterly_price, starter.semi_annual_price, starter.annual_price) == PLAN_PRICES['starter']
     assert entitlements_for(tenant)['features']['ai_copilot']['enabled'] is False
     assert (
         AdminAuditLog.objects.filter(action='PLAN_FEATURE_UPDATED', object_id=starter.pk).count() == initial_audits + 1

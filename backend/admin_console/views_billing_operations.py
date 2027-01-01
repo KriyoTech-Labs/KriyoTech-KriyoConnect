@@ -3,6 +3,7 @@ Billing Operations API Views
 """
 
 from datetime import timedelta
+from decimal import Decimal, ROUND_HALF_UP
 
 from django.db import transaction
 from django.http import HttpResponse
@@ -10,6 +11,9 @@ from django.utils import timezone
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework import serializers
+from django.shortcuts import get_object_or_404
+from tenants.models import Tenant
 
 from admin_console.billing_operations import (
     DunningManager,
@@ -65,28 +69,45 @@ class ProrationPreviewView(APIView):
             return Response({'error': str(e)}, status=500)
 
 
+class PlanChangeInput(serializers.Serializer):
+    tenant_id = serializers.UUIDField()
+    new_plan_id = serializers.UUIDField()
+    billing_cycle = serializers.ChoiceField(choices=Subscription.Cycle.choices, default='MONTHLY')
+    apply_proration = serializers.BooleanField(default=True)
+    reason = serializers.CharField(min_length=8, max_length=500)
+
+
 class ChangePlanView(APIView):
     """Change subscription plan with proration."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsBillingAdmin]
 
     def post(self, request):
-        tenant = request.tenant
-        new_plan_id = request.data.get('new_plan_id')
-        billing_cycle = request.data.get('billing_cycle', 'MONTHLY')
-        apply_proration = request.data.get('apply_proration', True)
-        reason = str(request.data.get('reason', '')).strip()
+        form = PlanChangeInput(data=request.data)
+        form.is_valid(raise_exception=True)
+        data = form.validated_data
+        tenant_id = data['tenant_id']
+        tenant = get_object_or_404(Tenant, pk=tenant_id, is_deleted=False)
+        new_plan_id = data['new_plan_id']
+        billing_cycle = data['billing_cycle']
+        apply_proration = data['apply_proration']
+        reason = data['reason']
 
         if not new_plan_id or len(reason) < 8:
             return Response({'error': 'new_plan_id and a reason of at least 8 characters are required'}, status=400)
 
         try:
             with transaction.atomic():
-                current_subscription = tenant.admin_subscriptions.select_for_update().first()
+                Tenant.objects.select_for_update().get(pk=tenant.pk)
+                current_subscription = tenant.admin_subscriptions.select_for_update().order_by('-created_at', '-pk').first()
                 if not current_subscription:
                     return Response({'error': 'No active subscription'}, status=400)
+                if current_subscription.plan_version_id:
+                    return Response({'error': 'This subscription has immutable published terms; a reviewed billing transition is required.'}, status=409)
 
                 new_plan = Plan.objects.get(id=new_plan_id, is_active=True, is_public=True)
+                if current_subscription.plan.currency != 'INR' or new_plan.currency != 'INR':
+                    return Response({'error': 'This legacy proration workflow only supports INR. Use a reviewed currency-specific billing transition.'}, status=409)
                 previous_plan = current_subscription.plan
                 previous_cycle = current_subscription.billing_cycle
 
@@ -98,21 +119,27 @@ class ChangePlanView(APIView):
                     billing_cycle=billing_cycle,
                 )
 
+                if proration.get('error') or proration.get('note'):
+                    return Response({'error': proration.get('error') or 'Use a renewal workflow for an exhausted billing period.'}, status=409)
+
                 if apply_proration and proration.get('net_amount', 0) > 0:
                     # Create payment for proration charge
-                    Payment.objects.create(
+                    payment = Payment.objects.create(
                         tenant=tenant,
                         subscription=current_subscription,
                         requested_plan=new_plan,
                         billing_cycle=billing_cycle,
-                        amount=int(proration['net_amount'] * 100),  # paise
+                        amount=int(Decimal(str(proration['net_amount'])).quantize(Decimal('1'), rounding=ROUND_HALF_UP)),
                         currency='INR',
                         status=Payment.Status.PENDING,
                         payment_method='proration',
                     )
-                    # TODO: Integrate with Razorpay for actual payment
-                    # For now, mark as pending
-                    pass
+                    AdminAuditLog.objects.create(actor=request.user, actor_role=request.admin_staff.role,
+                        tenant=tenant, action='SUBSCRIPTION_CHANGE_PAYMENT_PENDING', object_type='Payment',
+                        object_id=str(payment.pk), reason=reason,
+                        metadata={'requested_plan_id': str(new_plan.pk), 'amount': payment.amount})
+                    return Response({'success': False, 'payment_required': True, 'payment_id': str(payment.pk),
+                                     'status': 'PENDING_PAYMENT', 'detail': 'The current plan is unchanged pending verified payment.'}, status=202)
 
                 # Update subscription
                 current_subscription.plan = new_plan
@@ -122,7 +149,7 @@ class ChangePlanView(APIView):
 
                 AdminAuditLog.objects.create(
                     actor=request.user,
-                    actor_role='TENANT_' + request.membership.role,
+                    actor_role=request.admin_staff.role,
                     action='SUBSCRIPTION_PLAN_CHANGED',
                     tenant=tenant,
                     object_type='Subscription',

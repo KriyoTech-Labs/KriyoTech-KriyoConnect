@@ -4,7 +4,7 @@ from functools import partial
 from time import monotonic, sleep
 
 from django.core.management.base import BaseCommand
-from django.db import DatabaseError, close_old_connections
+from django.db import DatabaseError, close_old_connections, connection
 
 from admin_console.system_health import collect_checks, probe_api, record_observation
 
@@ -23,7 +23,8 @@ class Command(BaseCommand):
         api_check = partial(probe_api, options["api_url"], os.getenv("SYSTEM_HEALTH_API_HOST"))
         while True:
             started = monotonic()
-            close_old_connections()
+            if not connection.in_atomic_block:
+                close_old_connections()
             for check in collect_checks(api_check):
                 try:
                     record_observation(check["key"], check["status"], check["checked_at"])

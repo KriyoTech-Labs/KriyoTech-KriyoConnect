@@ -74,6 +74,72 @@ test("opens staff billing, audit, and branding pages", async ({ page }) => {
   await expectNoPageOverflow(page);
 });
 
+test("blocks a read-only staff member from direct navigation to payments", async ({
+  page,
+  api,
+}) => {
+  api.reply("/admin/auth/me", {
+    email: staffEmail,
+    role: "READ_ONLY",
+    is_platform: true,
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem("kriyopay_access", "staff-access");
+  });
+  await page.goto("/admin-console/payments");
+  await expect(
+    page.getByText(
+      "Your staff role does not have access to this administration page.",
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Payments", exact: true }),
+  ).toHaveCount(0);
+  await page.goto("/admin-console/companies-dashboard");
+  await expect(
+    page.getByText(
+      "Your staff role does not have access to this administration page.",
+    ),
+  ).toBeVisible();
+});
+
+test("loads audit log pages and sends search to the server", async ({
+  page,
+  api,
+}) => {
+  api.reply("/admin/audit-logs", {
+    results: [],
+    page: 1,
+    pages: 1,
+    total: 0,
+    page_size: 25,
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem("kriyopay_access", "staff-access");
+  });
+  await page.goto("/admin-console/audit-logs");
+  const search = page.getByPlaceholder("Search audit records…");
+  const [request] = await Promise.all([
+    page.waitForRequest(
+      (request) =>
+        request.url().includes("/admin/audit-logs?") &&
+        new URL(request.url()).searchParams.get("q") === "billing",
+    ),
+    search.fill("billing"),
+  ]);
+  expect(new URL(request.url()).searchParams.get("page_size")).toBe("25");
+  const actor = "audit@example.invalid";
+  const [filteredRequest] = await Promise.all([
+    page.waitForRequest(
+      (request) =>
+        request.url().includes("/admin/audit-logs?") &&
+        new URL(request.url()).searchParams.get("actor") === actor,
+    ),
+    page.getByLabel("Filter by actor").fill(actor),
+  ]);
+  expect(new URL(filteredRequest.url()).searchParams.get("page")).toBe("1");
+});
+
 test("centers collapsed admin icons when the navigation scrolls", async ({
   page,
   isMobile,

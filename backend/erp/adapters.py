@@ -73,9 +73,17 @@ class Adapter:
         self.secret = credentials(connection)
         self.base = self.config.get('base_url', '').rstrip('/')
 
+    def _request(self, *args, **kwargs):
+        from admin_console.integration_registry import reserve_integration_call, IntegrationPolicyDenied
+        try:
+            reserve_integration_call('erp.'+self.connection.provider, self.connection.tenant)
+        except IntegrationPolicyDenied as error:
+            raise ERPError(str(error)) from None
+        return request(*args, **kwargs)
+
     def json(self, path, method='GET', payload=None):
         headers = {'Accept': 'application/json', 'Content-Type': 'application/json', **self.headers()}
-        return request(self.base + path, method, headers, json.dumps(payload).encode() if payload is not None else None)
+        return self._request(self.base + path, method, headers, json.dumps(payload).encode() if payload is not None else None)
 
 
 class ERPNext(Adapter):
@@ -138,7 +146,7 @@ class ZohoBooks(Adapter):
         key = f'erp-token:{self.connection.id}:{self.connection.updated_at.timestamp()}'
         token = cache.get(key)
         if not token:
-            result = request(
+            result = self._request(
                 f'https://accounts.zoho.{self.region}/oauth/v2/token',
                 'POST',
                 {'Content-Type': 'application/x-www-form-urlencoded'},
@@ -232,7 +240,7 @@ class DynamicsFinance(Adapter):
         key = f'erp-token:{self.connection.id}:{self.connection.updated_at.timestamp()}'
         token = cache.get(key)
         if not token:
-            result = request(
+            result = self._request(
                 f'https://login.microsoftonline.com/{quote(self.config["entra_tenant_id"], safe="")}/oauth2/v2.0/token',
                 'POST',
                 {'Content-Type': 'application/x-www-form-urlencoded'},
@@ -264,7 +272,7 @@ class DynamicsFinance(Adapter):
         return entity
 
     def test(self):
-        metadata = request(self.base + '/data/$metadata', headers=self.headers(), xml=True)
+        metadata = self._request(self.base + '/data/$metadata', headers=self.headers(), xml=True)
         root = safe_xml(metadata)
         names = {node.attrib.get('Name') for node in root.iter() if node.tag.endswith('EntitySet')}
         if not names:
@@ -322,7 +330,7 @@ class DynamicsFinance(Adapter):
                     + '\r\n'
                 )
             parts.append(f'--{changeset}--\r\n--{batch}--\r\n')
-            response = request(
+            response = self._request(
                 self.base + '/data/$batch',
                 'POST',
                 {**self.headers(), 'Content-Type': 'multipart/mixed; boundary=' + batch},
@@ -379,7 +387,7 @@ class Tally(Adapter):
             formula = ET.SubElement(message, 'SYSTEM', {'TYPE': 'Formulae', 'NAME': 'OperationsVoucherType'})
             formula.text = '$VoucherTypeName = "' + VOUCHERS[resource] + '"'
         result = safe_xml(
-            request(
+            self._request(
                 self.base,
                 'POST',
                 {'Content-Type': 'text/xml; charset=utf-8'},
@@ -427,7 +435,7 @@ class Tally(Adapter):
         if not isinstance(raw, str):
             raise ERPError('A reviewed Tally XML document is required.')
         result = safe_xml(
-            request(self.base, 'POST', {'Content-Type': 'text/xml; charset=utf-8'}, raw.encode(), xml=True)
+            self._request(self.base, 'POST', {'Content-Type': 'text/xml; charset=utf-8'}, raw.encode(), xml=True)
         )
         errors = result.findtext('.//ERRORS')
         created = result.findtext('.//CREATED')

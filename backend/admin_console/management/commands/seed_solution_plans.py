@@ -10,13 +10,16 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
+        priced_plans = {slug: spec for slug, spec in SOLUTION_PLANS.items() if slug in PLAN_PRICES}
+        for slug in sorted(set(SOLUTION_PLANS) - set(priced_plans)):
+            self.stdout.write(self.style.WARNING(f'Skipped {slug}: no reviewed price is configured.'))
         catalog = list(Feature.objects.filter(is_active=True))
         keys = {feature.key for feature in catalog}
-        missing = set().union(*(row['features'] for row in SOLUTION_PLANS.values())) - keys
+        missing = set().union(*(row['features'] for row in priced_plans.values())) - keys
         if missing:
             raise CommandError('Seed the feature catalog first; missing: ' + ', '.join(sorted(missing)))
-        for index, (slug, spec) in enumerate(SOLUTION_PLANS.items()):
-            monthly, quarterly, annual = PLAN_PRICES[slug]
+        for index, (slug, spec) in enumerate(priced_plans.items()):
+            monthly, quarterly, semi_annual, annual = PLAN_PRICES[slug]
             plan, created = Plan.objects.get_or_create(
                 slug=slug,
                 defaults={
@@ -25,6 +28,7 @@ class Command(BaseCommand):
                     'currency': 'INR',
                     'monthly_price': monthly,
                     'quarterly_price': quarterly,
+                    'semi_annual_price': semi_annual,
                     'annual_price': annual,
                     'is_active': True,
                     'is_public': True,
@@ -53,6 +57,7 @@ class Command(BaseCommand):
                     'plan_slug': slug,
                     'monthly_price': monthly,
                     'quarterly_price': quarterly,
+                    'semi_annual_price': semi_annual,
                     'annual_price': annual,
                     'enabled_features': sorted(spec['features']),
                 },

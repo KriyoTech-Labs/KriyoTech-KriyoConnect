@@ -97,6 +97,9 @@ def activate_paid_subscription(payment, event_payload=None):
     payment.save(
         update_fields=['status', 'paid_at', 'raw_webhook_payload', 'razorpay_payment_id', 'razorpay_signature']
     )
+    from .subscription_transitions import settle_transition
+    if settle_transition(payment):
+        return
     if payment.product_subscription_id:
         from .models import KriyoProductSubscription
 
@@ -206,9 +209,13 @@ def activate_paid_subscription(payment, event_payload=None):
         else today
     )
     period_end = add_cycle(start, payment.billing_cycle)
+    if payment.requested_plan_id and payment.requested_plan_id != subscription.plan_id:
+        subscription.plan_version = None
     subscription.plan = payment.requested_plan or subscription.plan
     subscription.billing_cycle = payment.billing_cycle
     subscription.status = Subscription.Status.ACTIVE
+    subscription.cancel_at_period_end = False
+    subscription.cancellation_requested_at = None
     subscription.current_period_end = timezone.make_aware(datetime.combine(period_end, time.min))
     subscription.next_billing_at = timezone.make_aware(datetime.combine(period_end, time.min))
     subscription.trial_ends_at = None
@@ -216,8 +223,11 @@ def activate_paid_subscription(payment, event_payload=None):
     subscription.save(
         update_fields=[
             'plan',
+            'plan_version',
             'billing_cycle',
             'status',
+            'cancel_at_period_end',
+            'cancellation_requested_at',
             'current_period_end',
             'next_billing_at',
             'trial_ends_at',

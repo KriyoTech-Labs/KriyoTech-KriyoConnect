@@ -176,6 +176,11 @@ export default function LoginPage() {
   }, [choices.length, googleOpen, challenge]);
 
   async function openWorkspace(access: string) {
+    if (next.current.split("?")[0] === "/organization-approvals") {
+      applyIdentity(access);
+      window.location.replace(next.current);
+      return;
+    }
     const workspaces = await listWorkspaces(access);
     if (!workspaces)
       throw new Error(
@@ -641,6 +646,7 @@ export default function LoginPage() {
               <Typography
                 variant="body2"
                 component="label"
+                htmlFor="identity-email"
                 sx={{ display: "block", mb: 1, textAlign: "left" }}
               >
                 {t("Work email")}
@@ -685,6 +691,7 @@ export default function LoginPage() {
               <Typography
                 variant="body2"
                 component="label"
+                htmlFor="identity-password"
                 sx={{ display: "block", mb: 1, textAlign: "left" }}
               >
                 {t("Password")}
@@ -706,6 +713,7 @@ export default function LoginPage() {
               >
                 <input
                   type="password"
+                  id="identity-password"
                   name="password"
                   autoComplete="current-password"
                   disabled={busy}

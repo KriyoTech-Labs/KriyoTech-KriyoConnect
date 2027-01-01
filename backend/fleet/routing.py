@@ -448,6 +448,7 @@ def record_route_deviation(sample):
 
 def refresh_route(trip):
     from accounts.workspace_access import workspace_access_denial
+    from .access import fleet_enabled
     if workspace_access_denial(trip.tenant, method="POST"):
         return {"error":"Workspace is not currently allowed to refresh routes.","status":"WORKSPACE_UNAVAILABLE"}
     if not fleet_enabled(trip.tenant):return {"error":"Fleet access is disabled for this workspace.","status":"DISABLED"}

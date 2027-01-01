@@ -123,10 +123,10 @@ def pilot_onboarding_checklists(tenant_ids):
             item('owner-activated', 'Owner accepted the workspace invitation', values['owner_activated'], 1),
             item('pilot-team', 'Finance or approver user added', values['pilot_team'], 1),
             item('approved-vendor', 'At least one vendor approved', values['approved_vendors'], 1),
-            item('purchase-orders', 'Sample purchase orders loaded', values['purchase_orders'], 10),
-            item('goods-receipts', 'Sample goods receipts loaded', values['goods_receipts'], 10),
-            item('invoices', 'Invoices reached review or matching', values['invoices'], 20),
-            item('exceptions', 'Representative exception cases created', values['exceptions'], 6),
+            item('purchase-orders', 'Purchase order created', values['purchase_orders'], 1),
+            item('goods-receipts', 'Goods receipt created', values['goods_receipts'], 1),
+            item('invoices', 'Invoice reached review or matching', values['invoices'], 1),
+            item('exceptions', 'Exception case created', values['exceptions'], 1),
             item('invoice-decision', 'At least one invoice approved or rejected', values['decided_invoices'], 1),
         ]
         for tenant_id, values in counts.items()
@@ -233,12 +233,14 @@ class AdminMe(APIView):
     def get(self, request):
         from partners.instance import platform_capable
         from partners.services import branding
+        from .platform_access import capabilities_for
 
         return Response(
             {
                 'email': request.user.email,
                 'name': request.user.get_full_name(),
                 'role': request.admin_staff.role,
+                'capabilities': sorted(capabilities_for(request.admin_staff)),
                 'razorpay_configured': gateway_configured(),
                 'is_platform': platform_capable(),
                 'brand': branding(),
@@ -252,8 +254,13 @@ class AdminDashboard(APIView):
     def get(self, request):
         tenants = Tenant.objects.filter(is_deleted=False)
         subscriptions = Subscription.objects.filter(tenant__is_deleted=False)
+        staff = AdminStaff.objects.filter(is_active=True)
         current_month = timezone.localdate().replace(day=1)
-        paid = Payment.objects.filter(status='PAID', paid_at__date__gte=current_month)
+        paid = Payment.objects.filter(
+            status='PAID',
+            paid_at__date__gte=current_month,
+            tenant__is_deleted=False,
+        )
         summary = {
             'companies': tenants.count(),
             'active': subscriptions.filter(status='ACTIVE').count(),
@@ -261,21 +268,13 @@ class AdminDashboard(APIView):
             'past_due': subscriptions.filter(status__in=['PAST_DUE', 'GRACE_PERIOD']).count(),
             'suspended': subscriptions.filter(status='SUSPENDED').count(),
             'gateway_configured': gateway_configured(),
-            'two_factor_enforced': False,
+            'two_factor_enforced': staff.filter(mfa_enforced=True).exists()
+            and not staff.filter(mfa_enforced=True, mfa_enabled=False).exists(),
             'financial_access': request.admin_staff.role
             in {AdminStaff.Role.SUPER_ADMIN, AdminStaff.Role.ADMIN, AdminStaff.Role.BILLING_ADMIN},
         }
         if summary["financial_access"]:
-            def monthly_equiv(sub):
-                if sub.billing_cycle == "MONTHLY":
-                    return sub.plan.monthly_price or 0
-                elif sub.billing_cycle == "QUARTERLY":
-                    return (sub.plan.quarterly_price or 0) // 3
-                elif sub.billing_cycle == "SEMI_ANNUAL":
-                    return (sub.plan.semi_annual_price or 0) // 6
-                elif sub.billing_cycle == "ANNUAL":
-                    return (sub.plan.annual_price or 0) // 12
-                return 0
+            from .views_analytics import monthly_equiv
             summary.update({
                 "mrr_paise": sum(monthly_equiv(s) for s in subscriptions.filter(status="ACTIVE").select_related("plan")),
                 "paid_this_month_paise": paid.aggregate(total=Sum("amount"))["total"] or 0,
@@ -517,42 +516,17 @@ class CompanyDashboard(APIView):
 
 
 class CompanyImpersonate(APIView):
-    """Generate an impersonation token for a Super Admin to act as a company user."""
+    """Retired endpoint: support access never issues customer-owner credentials."""
     permission_classes = [IsAdminStaff]
     allowed_roles = [AdminStaff.Role.SUPER_ADMIN]
 
     @transaction.atomic
     def post(self, request, tenant_id):
-        tenant = Tenant.objects.filter(pk=tenant_id, is_deleted=False).first()
-        if not tenant:
-            return Response({"error": "Company not found."}, status=404)
-        
-        # Get the company owner
-        owner_membership = Membership.objects.filter(tenant=tenant, role=Membership.Role.OWNER, is_active=True).select_related("user").first()
-        if not owner_membership:
-            return Response({"error": "No active owner found for this company."}, status=404)
-        
-        owner = owner_membership.user
-        
-        # Create a short-lived access token for impersonation
-        from partners.authentication import CredentialRefreshToken
-        refresh = CredentialRefreshToken.for_user(owner)
-        refresh["admin_impersonating"] = True
-        refresh["impersonated_by"] = str(request.user.id)
-        refresh["impersonated_tenant"] = str(tenant.id)
-        
-        # Audit log
-        audit(request, "ADMIN_IMPERSONATION_STARTED", tenant, tenant, 
-              reason=f"Super admin {request.user.email} started impersonation", 
-              metadata={"impersonated_user": owner.email, "tenant": tenant.name})
-        
         return Response({
-            "access": str(refresh.access_token),
-            "refresh": str(refresh),
-            "impersonated_user": owner.email,
-            "tenant": tenant.name,
-            "expires_in": 3600,  # 1 hour
-        })
+            'error': 'Owner impersonation has been retired. Request customer-approved read-only support access.',
+            'support_endpoint': '/api/v1/platform/support-sessions',
+        }, status=410)
+
 
 
 class CompanyLifecycleChange(APIView):
@@ -2267,7 +2241,7 @@ class APIKeyRotate(APIView):
         full_key = key.key_prefix + secret
         new_hash = hashlib.sha256(full_key.encode()).hexdigest()
 
-        before = {"key_hash": key.key_hash}
+        before = {"key_hash": "***"}
         key.key_hash = new_hash
         key.save(update_fields=["key_hash", "updated_at"])
 
@@ -2282,7 +2256,6 @@ class APIKeyRotate(APIView):
         audit(request, "API_KEY_ROTATED", obj=key, reason=request.data.get("reason", "Key rotated"),
             metadata={"key_name": key.name})
 
-        full_key = key.key_prefix + secrets.token_urlsafe(32)  # Generate new full key for response
         return Response({
             "key": full_key,
             "message": "API key rotated. Store the new key securely; it will not be shown again.",
@@ -2907,99 +2880,41 @@ class AnnouncementSend(APIView):
 
     @transaction.atomic
     def post(self, request, announcement_id):
-        announcement = Announcement.objects.filter(pk=announcement_id).first()
-        if not announcement:
-            return Response({"error": "Announcement not found."}, status=404)
-        if not announcement.is_active:
-            return Response({"error": "Announcement is not active."}, status=400)
-
-        # Get target tenants
-        target_tenants = announcement.get_target_tenants()
-        if not target_tenants.exists():
-            return Response({"error": "No target companies found for this audience."}, status=400)
-
-        # TODO: Implement actual notification sending (in-app, email, etc.)
-        # For now, create in-app notifications
-        from .models import Notification
-        created = 0
-        for tenant in target_tenants:
-            for membership in tenant.memberships.filter(is_active=True).select_related("user"):
-                Notification.objects.create(
-                    tenant=tenant,
-                    user=membership.user,
-                    type=Notification.Type.FEATURE_UPDATE,
-                    priority=Notification.Priority.NORMAL,
-                    channel=Notification.Channel.IN_APP,
-                    title=announcement.title,
-                    body=announcement.body,
-                    action_url=announcement.action_url,
-                    action_label=announcement.action_label,
-                    reference_type="announcement",
-                    reference_id=str(announcement.id),
-                )
-                created += 1
-
-        audit(request, "ANNOUNCEMENT_SENT", obj=announcement, reason=f"Sent to {created} recipients across {target_tenants.count()} companies")
-        return Response({"sent_count": created, "message": f"Announcement sent to {created} users."})
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-def admin_record_filter(rows, request):
-    record = request.query_params.get("record")
-    if not record:
-        return rows
-    try:
-        return rows.filter(pk=UUID(record))
-    except ValueError:
-        return rows.none()
+        from django.shortcuts import get_object_or_404
+        from .platform_notifications import deliver_announcement
+        announcement = get_object_or_404(Announcement, pk=announcement_id)
+        result = deliver_announcement(announcement.pk)
+        audit(request, 'ANNOUNCEMENT_SENT', obj=announcement, metadata=result)
+        return Response({**result, 'sent_count': result['delivered']})
 
 
 class Subscriptions(APIView):
     permission_classes = [IsAdminStaff]
+    allowed_roles = [
+        AdminStaff.Role.SUPER_ADMIN,
+        AdminStaff.Role.ADMIN,
+        AdminStaff.Role.SUPPORT,
+        AdminStaff.Role.BILLING_ADMIN,
+        AdminStaff.Role.READ_ONLY,
+    ]
 
     def get(self, request):
-        rows = Subscription.objects.select_related("tenant", "plan").order_by("-created_at")
+        rows = Subscription.objects.filter(tenant__is_deleted=False).select_related("tenant", "plan").order_by("-created_at")
         return Response(SubscriptionSerializer(admin_record_filter(rows, request), many=True).data)
 
 
 class Usage(APIView):
     permission_classes = [IsAdminStaff]
+    allowed_roles = [
+        AdminStaff.Role.SUPER_ADMIN,
+        AdminStaff.Role.ADMIN,
+        AdminStaff.Role.SUPPORT,
+        AdminStaff.Role.BILLING_ADMIN,
+        AdminStaff.Role.READ_ONLY,
+    ]
 
     def get(self, request):
-        rows = TenantUsage.objects.select_related('tenant').order_by('-period_start')
+        rows = TenantUsage.objects.filter(tenant__is_deleted=False).select_related('tenant').order_by('-period_start')
         if request.query_params.get('tenant'):
             rows = rows.filter(tenant_id=request.query_params['tenant'])
         return Response(UsageSerializer(rows, many=True).data)
@@ -3377,10 +3292,51 @@ class AuditLogs(APIView):
     ]
 
     def get(self, request):
+        try:
+            page_number = int(request.query_params.get('page', 1))
+            page_size = int(request.query_params.get('page_size', 25))
+        except (TypeError, ValueError):
+            return Response({'error': 'page and page_size must be numbers.'}, status=400)
+        if page_number < 1:
+            return Response({'error': 'page must be at least 1.'}, status=400)
+        if not 1 <= page_size <= 100:
+            return Response({'error': 'page_size must be between 1 and 100.'}, status=400)
+
         rows = AdminAuditLog.objects.select_related('actor', 'tenant').all()
-        if request.query_params.get('tenant'):
-            rows = rows.filter(tenant_id=request.query_params['tenant'])
-        return Response(AuditSerializer(rows[:500], many=True).data)
+        tenant = request.query_params.get('tenant', '').strip()
+        actor = request.query_params.get('actor', '').strip()
+        action = request.query_params.get('action', '').strip()
+        query = request.query_params.get('q', '').strip()
+        if any(len(value) > 150 for value in (actor, action, query)):
+            return Response({'error': 'Audit search filters must be 150 characters or fewer.'}, status=400)
+        if tenant:
+            try:
+                tenant_id = UUID(tenant)
+            except ValueError:
+                return Response({'error': 'tenant must be a valid company ID.'}, status=400)
+            rows = rows.filter(tenant_id=tenant_id)
+        if actor:
+            rows = rows.filter(actor__email__icontains=actor)
+        if action:
+            rows = rows.filter(action__icontains=action)
+        if query:
+            rows = rows.filter(
+                Q(actor__email__icontains=query)
+                | Q(action__icontains=query)
+                | Q(tenant__name__icontains=query)
+                | Q(reason__icontains=query)
+                | Q(object_type__icontains=query)
+                | Q(object_id__icontains=query)
+            )
+        paginator = Paginator(rows.order_by('-created_at', '-pk'), page_size)
+        page = paginator.get_page(page_number)
+        return Response({
+            'results': AuditSerializer(page.object_list, many=True).data,
+            'page': page.number,
+            'pages': paginator.num_pages,
+            'total': paginator.count,
+            'page_size': page_size,
+        })
 
 
 class RazorpayEvents(APIView):
@@ -3409,26 +3365,42 @@ class RazorpayEvents(APIView):
 
 class CompanyLifecycle(APIView):
     permission_classes = [IsAdminStaff]
-    allowed_roles = [AdminStaff.Role.SUPER_ADMIN, AdminStaff.Role.ADMIN, AdminStaff.Role.BILLING_ADMIN]
-    valid = {choice for choice, _ in Subscription.Status.choices}
+    allowed_roles = [AdminStaff.Role.SUPER_ADMIN, AdminStaff.Role.ADMIN]
 
+    @transaction.atomic
     def post(self, request, tenant_id):
-        tenant = Tenant.objects.filter(pk=tenant_id).first()
+        tenant = Tenant.objects.select_for_update().filter(pk=tenant_id, is_deleted=False).first()
         if not tenant:
             return Response({'error': 'Company not found.'}, status=404)
         state, reason = request.data.get('status'), str(request.data.get('reason', '')).strip()
-        if state not in self.valid or not reason:
-            return Response({'error': 'A valid status and reason are required.'}, status=400)
-        sub = Subscription.objects.filter(tenant=tenant).order_by('-created_at').first()
+        valid_statuses = {choice for choice, _ in Subscription.Status.choices}
+        if state not in valid_statuses:
+            return Response({'error': f"Invalid status. Must be one of: {', '.join(sorted(valid_statuses))}"}, status=400)
+        if len(reason) < 8:
+            return Response({'error': 'Reason must be at least 8 characters.'}, status=400)
+        sub = Subscription.objects.select_for_update().filter(tenant=tenant).order_by('-created_at', '-pk').first()
         if not sub:
-            return Response({'error': 'No subscription exists.'}, status=404)
+            return Response({'error': 'No subscription exists for this company.'}, status=404)
         old = sub.status
+        if old == state:
+            return Response({'error': f'Subscription is already {state}.'}, status=400)
+        invalid_transitions = {
+            Subscription.Status.CHURNED: [Subscription.Status.ACTIVE, Subscription.Status.TRIAL],
+            Subscription.Status.CANCELLED: [Subscription.Status.ACTIVE, Subscription.Status.TRIAL],
+        }
+        if old in invalid_transitions and state in invalid_transitions[old]:
+            return Response({'error': f'Cannot change from {old} to {state}.'}, status=400)
         sub.status = state
         sub.save(update_fields=['status', 'updated_at'])
         audit(
-            request, 'COMPANY_LIFECYCLE_CHANGED', tenant, sub, reason=reason[:500], metadata={'from': old, 'to': state}
+            request, 'COMPANY_LIFECYCLE_CHANGED', tenant, sub,
+            reason=reason[:500],
+            metadata={'from': old, 'to': state, 'changed_by_admin': True},
         )
-        return Response(SubscriptionSerializer(sub).data)
+        return Response({
+            'success': True,
+            'subscription': SubscriptionSerializer(sub).data,
+        })
 
 
 class CompanyEntitlements(APIView):
@@ -3703,6 +3675,7 @@ class GDPRRequestListCreate(APIView):
     """List or create GDPR requests."""
     permission_classes = [IsAdminStaff]
     allowed_roles = [AdminStaff.Role.SUPER_ADMIN, AdminStaff.Role.ADMIN, AdminStaff.Role.SUPPORT]
+    http_method_names = ['get', 'head', 'options']
 
     def get(self, request):
         queryset = GDPRRequest.objects.select_related("tenant", "requested_by", "assigned_to", "completed_by").all()
@@ -3791,6 +3764,7 @@ class GDPRRequestDetail(APIView):
     """Get, update, or delete a GDPR request."""
     permission_classes = [IsAdminStaff]
     allowed_roles = [AdminStaff.Role.SUPER_ADMIN, AdminStaff.Role.ADMIN, AdminStaff.Role.SUPPORT]
+    http_method_names = ['get', 'head', 'options']
 
     def get_object(self, request_id):
         return GDPRRequest.objects.select_related("tenant", "requested_by", "assigned_to", "completed_by").filter(pk=request_id).first()

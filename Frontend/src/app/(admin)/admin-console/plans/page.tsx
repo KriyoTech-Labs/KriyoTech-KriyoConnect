@@ -9,6 +9,7 @@ import {
 import { ProductAccessControls } from "@/components/admin/product-access-controls";
 import { EnabledProductSummary } from "@/components/admin/enabled-product-summary";
 import { ProductFilter } from "@/components/admin/product-filter";
+import { StandaloneProductPricing } from "@/components/admin/standalone-product-pricing";
 import { KriyoHRPricing } from "@/components/admin/kriyohr-pricing";
 import { useAdminIdentity } from "@/components/admin/admin-context";
 import type { ProductAccess, ProductSlug } from "@/lib/icon-products";
@@ -371,7 +372,13 @@ export default function PlansPage() {
         </UiAlert>
       )}
 
-      {showProducts && <KriyoHRPricing />}
+      {showProducts && (
+        <>
+          <KriyoHRPricing />
+          <StandaloneProductPricing product="kriyocrm" label="KriyoCRM" />
+          <StandaloneProductPricing product="healthcare" label="KriyoHealth" />
+        </>
+      )}
 
       {/* Plan Comparison Cards */}
       <UiSection className="mt-6" aria-label="Plan comparison">

@@ -182,6 +182,8 @@ urlpatterns = [
     path("<uuid:invoice_id>/feedback", MLInvoiceFeedback.as_view(), name="invoice-feedback"),
     path("feedback/pending", PendingFeedbackList.as_view(), name="pending-feedback"),
     path("feedback/valid", ValidFeedbackList.as_view(), name="valid-feedback"),
+    path("reconciliation-status", ReconciliationStatus.as_view(), name="invoice-reconciliation-summary"),
+    path("reconciliation-status/", ReconciliationStatus.as_view()),
     path("<uuid:invoice_id>/reconciliation-status", ReconciliationStatus.as_view(), name="invoice-reconciliation-status"),
     path("feedback/retrain-status", CheckRetrainStatus.as_view(), name="retrain-status"),
     path("dashboard/invoices", DashboardAPIView.as_view(), name="dashboard-invoices"),

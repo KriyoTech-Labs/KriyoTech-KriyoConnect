@@ -28,6 +28,9 @@ celerybeat-schedule-*
 media/
 private_media/
 backend/private_contracts_documents/
+backend/private_claims_documents/
+backend/private_clinical_documents/
+backend/private_product_payments_documents/
 staticfiles/
 *.log
 .dev-runtime/

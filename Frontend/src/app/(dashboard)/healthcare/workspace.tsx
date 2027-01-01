@@ -231,9 +231,9 @@ function DepartmentEditor({ member, branches, busy, save }: {
 
 export function Pagination<T>({ data, number, update }: { data: Page<T>; number: number; update: (value: number) => void }) {
   return <div className="flex items-center gap-3">
-    <UiButton disabled={!data.previous} onClick={() => update(number - 1)}>Previous</UiButton>
+    <UiButton type="button" disabled={!data.previous} onClick={() => update(number - 1)}>Previous</UiButton>
     <span>Page {number} · {data.count} records</span>
-    <UiButton disabled={!data.next} onClick={() => update(number + 1)}>Next</UiButton>
+    <UiButton type="button" disabled={!data.next} onClick={() => update(number + 1)}>Next</UiButton>
   </div>;
 }
 
@@ -360,7 +360,7 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
   const scheduledReport = useData<Report>(allowed && section === "reports" && snapshot ? `report-schedules/${snapshot}` : null, revision);
   const members = useData<Page<DepartmentMember>>(allowed && section === "settings" && options.data?.department_admin
     ? `department-access?page=${pageNumber}` : null, revision);
-  const canSchedule = ["OWNER", "FINANCE", "PURCHASE", "STORE"].includes(access?.role ?? "");
+  const canSchedule = ["OWNER", "FINANCE", "PURCHASE", "STORE", "HR", "EMPLOYEE"].includes(access?.role ?? "");
 
   async function change(path: string, method: string, success: string, data?: unknown) {
     setBusy(true);
@@ -488,7 +488,8 @@ export function HealthcareWorkspace({ section }: { section: Section }) {
           <Load state={assetList}>{(data) => <><Table headings={["Asset", "Department", "Serial / tag", "Location", "Status", "Maintenance", "AMC coverage"]}
             rows={data.results.map((row) => [
               <div className={assetStyles.identity} key={row.id}><strong>{row.name}</strong>
-                {row.manufacturer && <small>{row.manufacturer}</small>}</div>,
+                {row.manufacturer && <small>{row.manufacturer}</small>}
+                <UiButton onClick={() => void download(requestPath(`assets/${row.id}/label`), `asset-${row.asset_tag}.pdf`)}>QR label</UiButton></div>,
               row.department,
               `${row.serial_number} / ${row.asset_tag}`,
               row.location || "—",

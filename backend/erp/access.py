@@ -10,6 +10,8 @@ from .security import ERPError
 def validate_background_access(connection, actor=None):
     tenant = connection.tenant
     actor = actor or connection.created_by
+    if not actor or not actor.is_active:
+        raise ERPError('The integration owner is inactive.')
     membership = Membership.objects.filter(tenant=tenant, user=actor, is_active=True).first() if actor else None
     if workspace_access_denial(tenant, method='POST', membership=membership) or not connection.enabled:
         raise ERPError('Workspace or ERP connection is disabled.')

@@ -39,10 +39,14 @@ class AdminTokenSerializer(TokenObtainPairSerializer):
                 actor=self.user, action='ADMIN_LOGIN_DENIED', metadata={'reason': 'not_internal_staff'}
             )
             raise AuthenticationFailed('This account is not an active product administration staff account.')
-        return login_for_staff(staff)
+        return login_for_staff(staff, self.context.get('request'))
 
 
-def login_for_staff(staff):
+def login_for_staff(staff, request=None):
+    from .platform_settings import platform_source_allowed
+    if not platform_source_allowed(request):
+        AdminAuditLog.objects.create(actor=staff.user, actor_role=staff.role, action='ADMIN_LOGIN_IP_DENIED')
+        raise AuthenticationFailed('Administrator sign-in is not allowed from this connection address.')
     if requires_mfa(staff):
         mode = 'auth' if staff.mfa_enabled and staff.mfa_secret else 'setup'
         raw = secrets.token_urlsafe(32)
@@ -77,6 +81,9 @@ class AdminMFABase(APIView):
 
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)
+        from .platform_settings import platform_source_allowed
+        if not platform_source_allowed(request):
+            raise AuthenticationFailed('Administrator verification is not allowed from this connection address.')
         if not isinstance(request.data, Mapping):
             raise ValidationError('Send an object with named fields.')
 

@@ -25,6 +25,12 @@ TRIGGERS = {
     "MAINTENANCE_DUE": "Asset maintenance due",
     "CALIBRATION_DUE": "Asset calibration due",
     "CONTRACT_EXPIRING": "Contract expiring",
+    "INVOICE_UNMATCHED": "Supplier invoice unmatched", "CLAIM_REJECTED": "Claim rejected",
+    "CLAIM_OVERDUE": "Claim settlement overdue", "SETTLEMENT_RECEIVED": "Confirmed settlement received",
+    "STOCK_LOW": "Shared branch stock below reorder level", "BATCH_EXPIRING": "Shared branch batch expiring",
+    "CREDENTIAL_EXPIRING": "Professional credential expiring", "APPOINTMENT_CREATED": "Appointment created",
+    "SYNC_FAILED": "Synchronization failed", "ASSET_BREAKDOWN": "Open asset downtime", "WORK_ORDER_OVERDUE": "Maintenance work overdue",
+    "PRICE_MISMATCH": "Procurement price mismatch",
 }
 
 
@@ -40,7 +46,7 @@ def assignee_access(rule):
         return False
     if member.role not in WRITERS:
         return False
-    if rule.trigger in {"REVENUE_EXCEPTION", "CONTRACT_EXPIRING"} and member.role not in FINANCE:
+    if rule.trigger in {"REVENUE_EXCEPTION", "CONTRACT_EXPIRING", "INVOICE_UNMATCHED", "CLAIM_REJECTED", "CLAIM_OVERDUE", "SETTLEMENT_RECEIVED", "PRICE_MISMATCH", "SYNC_FAILED"} and member.role not in FINANCE:
         return False
     request = type("ScopeRequest", (), {"membership": member, "tenant": member.tenant})()
     if member.branch_scope_enabled and not BranchMembership.objects.using("default").filter(
@@ -48,15 +54,29 @@ def assignee_access(rule):
     ).exists():
         return False
     scope = department_scope(request)
+    if rule.trigger in {"STOCK_LOW", "BATCH_EXPIRING"} and scope is not None:
+        return False
+    if rule.trigger in {"CREDENTIAL_EXPIRING", "APPOINTMENT_CREATED"}:
+        from .delivery_models import HealthcareRoleGrant
+        if not member.tenant.settings.get("healthcare_modules", {}).get("operations") or not HealthcareRoleGrant.objects.filter(
+            membership=member, branch=rule.branch, department=rule.department, role__in=["ADMINISTRATOR", "PRACTITIONER", "NURSE", "RECEPTION"]).exists():
+            return False
     return scope is None or scope.grants.filter(branch_id=rule.branch_id, department=rule.department).exists()
 
 
 def sources(rule):
+    from .automation_sources import additional_sources
+    extra = additional_sources(rule)
+    if extra is not None:
+        return extra
     if rule.trigger == "REVENUE_EXCEPTION":
-        return RevenueException.objects.using("default").filter(
+        rows = RevenueException.objects.using("default").filter(
             event__branch=rule.branch, event__department=rule.department,
             status__in=["DETECTED", "UNDER_REVIEW"],
-        ).order_by("created_at", "pk").values_list("pk", flat=True)
+        )
+        if rule.minimum_difference is not None:
+            rows = rows.filter(difference__gte=rule.minimum_difference)
+        return rows.order_by("created_at", "pk").values_list("pk", flat=True)
     if rule.trigger == "CONTRACT_EXPIRING":
         contracts = Contract.objects.using("default").filter(
             tenant_id=rule.branch.tenant_id, branch=rule.branch, department=rule.department,
@@ -85,6 +105,7 @@ def run_rule(pk, actor=None):
     if not assignee_access(rule):
         return 0
     created = 0
+    existing = set(HealthcareReviewTask.objects.filter(rule=rule).values_list("occurrence", flat=True))
     candidates = sources(rule)
     for source in candidates.iterator() if hasattr(candidates, "iterator") else candidates:
         if rule.trigger == "REVENUE_EXCEPTION":
@@ -92,11 +113,26 @@ def run_rule(pk, actor=None):
         else:
             source_id, date = source
             source_id, occurrence = str(source_id), f"{source_id}/{date.isoformat()}"
-        _, new = HealthcareReviewTask.objects.using("default").get_or_create(
+        if occurrence in existing:
+            continue
+        if rule.trigger == "STOCK_LOW" and HealthcareReviewTask.objects.filter(rule=rule, source_id=source_id, status="OPEN").exists():
+            continue
+        task, new = HealthcareReviewTask.objects.using("default").get_or_create(
             rule=rule, occurrence=occurrence, defaults={"source_id": source_id,
                 "assignee": rule.assignee, "due_on": timezone.localdate() + timedelta(days=rule.due_days)},
         )
         created += new
+        if new and rule.notify:
+            from .automation_sources import notify_task
+            notify_task(task, rule.assignee)
+            task.notified_at = timezone.now()
+            task.save(update_fields=["notified_at"])
+        if created >= 1000:
+            break
+    from .automation_sources import escalate_tasks, generate_rule_report
+    escalate_tasks(rule)
+    if created and rule.report:
+        generate_rule_report(rule)
     rule.last_run = timezone.now()
     rule.save(update_fields=["last_run"])
     AuditLog.objects.create(tenant=tenant, branch=rule.branch, actor=actor,
@@ -113,6 +149,11 @@ class RuleInput(serializers.Serializer):
     lookahead_days = serializers.IntegerField(min_value=0, max_value=180, default=0)
     due_days = serializers.IntegerField(min_value=0, max_value=90, default=3)
     enabled = serializers.BooleanField(default=True)
+    notify = serializers.BooleanField(default=False)
+    escalate_after_days = serializers.IntegerField(min_value=1, max_value=90, default=7)
+    escalate_to = serializers.UUIDField(required=False, allow_null=True)
+    minimum_difference = serializers.DecimalField(max_digits=16, decimal_places=2, min_value=0, required=False, allow_null=True)
+    report = serializers.ChoiceField(choices=["", "revenue", "exceptions", "assets", "claims", "budgets"], default="", allow_blank=True)
 
 
 class Automation(HealthcareAPI):
@@ -122,7 +163,8 @@ class Automation(HealthcareAPI):
         def row(rule):
             return {"id": rule.pk, "name": rule.name, "department": rule.department,
                 "trigger": rule.trigger, "assignee": rule.assignee.user.email, "enabled": rule.enabled,
-                "last_run": rule.last_run, "lookahead_days": rule.lookahead_days, "due_days": rule.due_days}
+                "last_run": rule.last_run, "lookahead_days": rule.lookahead_days, "due_days": rule.due_days,
+                "notify": rule.notify, "escalate_after_days": rule.escalate_after_days, "report": rule.report}
         return page(request, rules_for(request).select_related("assignee__user").order_by("-pk"), row)
 
     @transaction.atomic
@@ -131,12 +173,19 @@ class Automation(HealthcareAPI):
         branch = self.branch(request)
         lock_department_scope(request)
         data = inputs(RuleInput, request.data)
+        escalation_id = data.pop("escalate_to", None)
         require_departments(request, branch, {data["department"]})
         member = get_object_or_404(Membership.objects.using("default").select_related("tenant", "user"),
                                    tenant=request.tenant, pk=data.pop("assignee"), is_active=True)
         rule = HealthcareAutomation(branch=branch, assignee=member, **data)
         if not assignee_access(rule):
             raise ValidationError("The reviewer needs an active role and access to this branch and department.")
+        if escalation_id:
+            escalation = get_object_or_404(Membership.objects.select_related("tenant", "user"), tenant=request.tenant, pk=escalation_id, is_active=True)
+            probe = HealthcareAutomation(branch=branch, department=rule.department, trigger=rule.trigger, assignee=escalation)
+            if not assignee_access(probe):
+                raise ValidationError("The escalation reviewer needs current access to the trigger and department.")
+            rule.escalate_to = escalation
         rule.save()
         AuditLog.objects.create(tenant=request.tenant, branch=branch, actor=request.user,
             action="healthcare.automation.created", object_type="healthcare_automation", object_id=str(rule.pk))
@@ -173,6 +222,17 @@ class AutomationReviewers(HealthcareAPI):
         rows = Membership.objects.filter(tenant=request.tenant, is_active=True, user__is_active=True,
                                          role__in=WRITERS).select_related("user").order_by("user__email")
         return page(request, rows, lambda row: {"id": row.pk, "email": row.user.email, "role": row.role})
+
+
+class AutomationHistory(HealthcareAPI):
+    readers = FINANCE | {"STORE", "AUDITOR"}
+    def get(self, request):
+        from django.db.models import CharField
+        from django.db.models.functions import Cast
+        visible = rules_for(request).annotate(text_id=Cast("pk", output_field=CharField())).values("text_id")
+        rows = AuditLog.objects.filter(tenant=request.tenant, object_type="healthcare_automation", object_id__in=visible).order_by("-created_at")
+        return page(request, rows, lambda row: {"id": row.pk, "rule": row.object_id, "action": row.action,
+            "created_at": row.created_at, "details": row.metadata})
 
 
 def tasks_for(request):

@@ -1,0 +1,2 @@
+# Optional SFTP read-only transport; core Healthcare does not require this dependency.
+paramiko>=3.4,<5

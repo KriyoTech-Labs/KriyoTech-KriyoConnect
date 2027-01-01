@@ -2,7 +2,7 @@ import uuid
 
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 
 from tenants.models import Branch, Tenant
 
@@ -10,6 +10,7 @@ from tenants.models import Branch, Tenant
 class User(AbstractUser):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     email = models.EmailField(unique=True)
+    session_version = models.PositiveBigIntegerField(default=0)
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['username']
 
@@ -38,6 +39,14 @@ class Membership(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['tenant', 'user'], name='uniq_membership_tenant_user')]
+
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        Tenant.objects.select_for_update().get(pk=self.tenant_id)
+        if self.is_active and not type(self).objects.filter(pk=self.pk, tenant_id=self.tenant_id, is_active=True).exists():
+            from admin_console.platform_subscriptions import enforce_resource_budget
+            enforce_resource_budget(self.tenant_id, 'users', type(self).objects.filter(tenant_id=self.tenant_id, is_active=True).exclude(pk=self.pk).count() + 1)
+        return super().save(*args, **kwargs)
 
 
 class BranchMembership(models.Model):

@@ -25,6 +25,7 @@ import {
   UiText,
 } from "@/components/admin/admin-ui";
 import { apiFetch } from "@/lib/api";
+import { useDialogs } from "@/components/dialogs";
 import {
   TrendingUp,
   TrendingDown,
@@ -353,8 +354,10 @@ const GDPRTypeBadge = ({ type }: { type: string }) => (
 
 export default function AdminSecurityPage() {
   const { t } = useLanguage();
+  const { confirm, input } = useDialogs();
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
+  const [actionBusy, setActionBusy] = useState(false);
   const [timeRange, setTimeRange] = useState("7");
   const [activeTab, setActiveTab] = useState<
     "overview" | "failed-logins" | "sessions" | "gdpr" | "alerts"
@@ -554,7 +557,13 @@ export default function AdminSecurityPage() {
   }, [alertsPage, alertsFilters]);
 
   const revokeSession = async (sessionId: string) => {
-    if (!confirm("Revoke this admin session?")) return;
+    if (actionBusy) return;
+    if (!(await confirm("Revoke this admin session? The staff member will be signed out.", {
+      title: "Revoke admin session",
+      confirmLabel: "Revoke session",
+      variant: "danger",
+    }))) return;
+    setActionBusy(true);
     try {
       const response = await apiFetch(
         `/admin/security/sessions/${sessionId}/revoke`,
@@ -570,10 +579,14 @@ export default function AdminSecurityPage() {
       setMessage(
         error instanceof Error ? error.message : "Could not revoke session",
       );
+    } finally {
+      setActionBusy(false);
     }
   };
 
   const acknowledgeAlert = async (alertId: string) => {
+    if (actionBusy) return;
+    setActionBusy(true);
     try {
       const response = await apiFetch(
         `/admin/security/alerts/${alertId}/acknowledge`,
@@ -589,12 +602,19 @@ export default function AdminSecurityPage() {
       setMessage(
         error instanceof Error ? error.message : "Could not acknowledge alert",
       );
+    } finally {
+      setActionBusy(false);
     }
   };
 
   const resolveAlert = async (alertId: string) => {
-    const notes = prompt("Resolution notes (optional):");
+    if (actionBusy) return;
+    const notes = await input("Resolution notes (optional):", "", {
+      title: "Resolve security alert",
+      confirmLabel: "Resolve",
+    });
     if (notes === null) return;
+    setActionBusy(true);
     try {
       const response = await apiFetch(
         `/admin/security/alerts/${alertId}/resolve`,
@@ -610,6 +630,8 @@ export default function AdminSecurityPage() {
       setMessage(
         error instanceof Error ? error.message : "Could not resolve alert",
       );
+    } finally {
+      setActionBusy(false);
     }
   };
 
@@ -1283,7 +1305,7 @@ export default function AdminSecurityPage() {
             <UiButton
               variant="outline"
               size="sm"
-              disabled={sessionsLoading}
+              disabled={sessionsLoading || actionBusy}
               onClick={loadSessions}
             >
               <RefreshCw className="mr-2 size-4" />
@@ -1762,7 +1784,7 @@ export default function AdminSecurityPage() {
             <UiButton
               variant="outline"
               size="sm"
-              disabled={alertsLoading}
+              disabled={alertsLoading || actionBusy}
               onClick={loadAlerts}
             >
               <RefreshCw className="mr-2 size-4" />
@@ -1951,7 +1973,7 @@ export default function AdminSecurityPage() {
                               size="sm"
                               variant="outline"
                               onClick={() => acknowledgeAlert(alert.id)}
-                              disabled={alertsLoading}
+                              disabled={alertsLoading || actionBusy}
                             >
                               <Eye size={14} className="mr-1" />{" "}
                               {t("Acknowledge")}

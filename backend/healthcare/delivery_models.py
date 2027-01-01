@@ -69,7 +69,7 @@ class HealthcareRoleGrant(models.Model):
     membership = models.ForeignKey("accounts.Membership", on_delete=models.CASCADE)
     branch = models.ForeignKey("tenants.Branch", on_delete=models.CASCADE)
     department = models.SlugField(max_length=64)
-    role = models.CharField(max_length=20, choices=[(x, x.title()) for x in ["ADMINISTRATOR", "PRACTITIONER", "NURSE", "RECEPTION", "LAB", "PHARMACY", "COMPLIANCE"]])
+    role = models.CharField(max_length=20, choices=[(x, x.title()) for x in ["ADMINISTRATOR", "PRACTITIONER", "NURSE", "RECEPTION", "LAB", "PHARMACY", "COMPLIANCE", "RADIOLOGY", "PATIENT_SERVICES", "BILLING", "BLOOD_BANK", "CSSD", "AMBULANCE", "MORTUARY"]])
     class Meta:
         constraints = [models.UniqueConstraint(fields=["membership", "branch", "department", "role"], name="health_clinical_grant_unique")]
 
@@ -78,13 +78,15 @@ class HealthcarePatient(ScopedRecord):
     reference = models.SlugField(max_length=100)
     encrypted_details = models.TextField()
     active = models.BooleanField(default=True)
+    portal_user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                    related_name="healthcare_patient_profiles")
     class Meta:
         constraints = [models.UniqueConstraint(fields=["branch", "reference"], name="health_patient_reference")]
 
 
 class PatientConsent(ScopedRecord):
     patient = models.ForeignKey(HealthcarePatient, on_delete=models.PROTECT, related_name="consents")
-    purpose = models.CharField(max_length=30, choices=[(x, x.title()) for x in ["ADMINISTRATION", "LABORATORY", "DISPENSING", "COMMUNICATION"]])
+    purpose = models.CharField(max_length=30, choices=[(x, x.title()) for x in ["ADMINISTRATION", "LABORATORY", "DISPENSING", "COMMUNICATION", "CLINICAL", "RADIOLOGY", "SURGERY", "INSURANCE"]])
     reference = models.CharField(max_length=100)
     granted = models.BooleanField()
     expires_on = models.DateField()
@@ -96,6 +98,11 @@ class HealthcarePractitioner(ScopedRecord):
     license_reference = models.CharField(max_length=100)
     license_expires = models.DateField()
     active = models.BooleanField(default=True)
+    verified_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT,
+                                    related_name="verified_healthcare_credentials")
+    credential_reminder_for = models.DateField(null=True)
+    credential_updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT,
+                                             related_name="updated_healthcare_credentials")
     class Meta:
         constraints = [models.UniqueConstraint(fields=["branch", "employee"], name="health_practitioner_employee")]
 
@@ -115,6 +122,10 @@ class HealthcareAppointment(ScopedRecord):
     ends_at = models.DateTimeField(null=True)
     status = models.CharField(max_length=16, default="WAITLIST", choices=[(x, x.title()) for x in ["WAITLIST", "BOOKED", "ARRIVED", "COMPLETED", "CANCELLED", "NO_SHOW"]])
     reference = models.CharField(max_length=100)
+    arrived_at = models.DateTimeField(null=True)
+    reminder_sent_at = models.DateTimeField(null=True)
+    follow_up_on = models.DateField(null=True)
+    follow_up_sent_at = models.DateTimeField(null=True)
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(status="WAITLIST", starts_at__isnull=True, ends_at__isnull=True) | models.Q(ends_at__gt=models.F("starts_at")), name="health_appointment_interval")]
 
@@ -185,7 +196,8 @@ class HealthcareDuty(ScopedRecord):
 class HealthcareConnection(ScopedRecord):
     name = models.CharField(max_length=100)
     adapter = models.CharField(max_length=16, choices=[(x, x) for x in ["REST", "FHIR", "WEBHOOK", "CSV", "XLSX", "HL7", "DICOMWEB", "SFTP"]])
-    endpoint = models.URLField(blank=True)
+    endpoint = models.URLField(max_length=1000, blank=True)
+    records_path = models.CharField(max_length=200, default="records", blank=True)
     encrypted_credentials = models.TextField(blank=True)
     mappings = models.JSONField(default=dict)
     interval_minutes = models.PositiveIntegerField(default=60)
@@ -193,6 +205,8 @@ class HealthcareConnection(ScopedRecord):
     next_run = models.DateTimeField(null=True)
     last_run = models.DateTimeField(null=True)
     status = models.CharField(max_length=20, default="NOT_CONFIGURED")
+    consecutive_failures = models.PositiveSmallIntegerField(default=0)
+    last_error = models.CharField(max_length=300, blank=True)
 
 
 class HealthcareSyncJob(ScopedRecord):
@@ -218,3 +232,18 @@ class HealthcareTelemetry(ScopedRecord):
     unit = models.CharField(max_length=30)
     class Meta:
         constraints = [models.UniqueConstraint(fields=["asset", "source_reference"], name="health_telemetry_replay")]
+
+
+class PatientPrivacyRequest(ScopedRecord):
+    patient = models.ForeignKey(HealthcarePatient, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=10, choices=[("EXPORT", "Contact export"), ("DEIDENTIFY", "Contact de-identification")])
+    reference = models.CharField(max_length=100)
+    status = models.CharField(max_length=12, default="REQUESTED")
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="health_privacy_reviews")
+    completed_at = models.DateTimeField(null=True)
+
+
+class PatientBillingEvidence(ScopedRecord):
+    patient = models.ForeignKey(HealthcarePatient, on_delete=models.PROTECT, related_name="billing_evidence")
+    service_event = models.OneToOneField("healthcare.ServiceEvent", on_delete=models.PROTECT)
+    reference = models.CharField(max_length=100)

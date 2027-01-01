@@ -43,6 +43,17 @@ const features: Record<string, string> = {
   "/healthcare/assets": "healthcare",
   "/healthcare/automation": "healthcare",
   "/healthcare/contracts": "healthcare",
+  "/healthcare/advanced": "healthcare",
+  "/healthcare/integrations": "healthcare",
+  "/healthcare/administration": "healthcare",
+  "/healthcare/hospital": "healthcare",
+  "/healthcare/intelligence": "healthcare",
+  "/healthcare/readiness": "healthcare",
+  "/healthcare/portal": "healthcare",
+  "/healthcare/frontdesk": "healthcare",
+  "/healthcare/flow": "healthcare",
+  "/healthcare/discharge": "healthcare",
+  "/healthcare/cashless": "healthcare_claims",
   "/hr/dashboard": "hr_reports",
   "/hr/employees": "employee_management",
   "/hr/organization": "employee_management",
@@ -161,6 +172,18 @@ const roles: Record<string, string[]> = {
   "/healthcare/assets": [...financeReaders, "APPROVER", "STORE"],
   "/healthcare/automation": [...financeReaders, "STORE"],
   "/healthcare/contracts": financeReaders,
+  "/healthcare/advanced": [...financeReaders, "STORE"],
+  "/healthcare/integrations": financeReaders,
+  "/healthcare/administration": [...financeReaders, "APPROVER", "HR", "EMPLOYEE", "STORE"],
+  "/healthcare/hospital": [...financeReaders, "APPROVER", "HR", "EMPLOYEE", "STORE"],
+  "/healthcare/intelligence": financeReaders,
+  "/healthcare/readiness": ["OWNER"],
+  "/healthcare/reports": [...financeReaders, "PURCHASE", "STORE", "HR", "EMPLOYEE"],
+  "/healthcare/portal": [...financeReaders, "APPROVER", "HR", "EMPLOYEE", "STORE"],
+  "/healthcare/frontdesk": [...financeReaders, "HR", "EMPLOYEE"],
+  "/healthcare/flow": [...financeReaders, "HR", "EMPLOYEE"],
+  "/healthcare/discharge": [...financeReaders, "HR", "STORE", "EMPLOYEE"],
+  "/healthcare/cashless": financeReaders,
   "/healthcare/settings": ["OWNER"],
   "/hr": ["OWNER", "HR"],
   "/hr/leave": ["OWNER", "HR", "EMPLOYEE"],
@@ -364,6 +387,8 @@ export function canShowNavigation(
   const rolePath = roleRoutes.find((route) => matchesRoute(path, route));
   const featurePath = matchFeatureRoute(path);
   if (path === "/account-security") return true;
+  if (path === "/support-center") return !access.branch_scope_enabled && access.role !== "DRIVER";
+  if (path === "/support-access") return access.role === "OWNER" && !access.branch_scope_enabled;
   if (matchesRoute(path, "/healthcare")) {
     if (access.entitlements?.features?.healthcare?.enabled !== true) return false;
     if (matchesRoute(path, "/healthcare/settings") && (access.branch_scope_enabled || access.healthcare_department_scoped)) return false;

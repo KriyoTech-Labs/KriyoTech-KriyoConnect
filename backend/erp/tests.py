@@ -217,6 +217,7 @@ def test_unapproved_invoice_cannot_prepare_and_source_change_blocks_send(setup):
     invoice.save()
     record = prepare(s, invoice)
     invoice.invoice_total = 101
+    invoice.taxable_total = 101
     invoice.save()
     response = s.client.post(f'/api/v1/erp/records/{record.id}/send', {'confirm_send': True}, format='json')
     assert response.status_code == HTTPStatus.BAD_REQUEST
