@@ -102,14 +102,14 @@ def test_profitability_endpoints_follow_kriyoroute_plan_and_company_settings(pro
     )
     trip_id = trip.pk
     read_paths = (
-        f"{fleet}/profitability", f"{fleet}/profitability/aggregate", f"{fleet}/cost-centers",
-        f"{fleet}/trips/{trip_id}/profitability", f"{fleet}/billing/trips/{trip_id}/profitability",
-        f"{fleet}/billing/cost-centers",
+        f"{fleet}/profitability", f"{fleet}/profitability/aggregate", f"{fleet}/profitability/concentration",
+        f"{fleet}/profitability/toll-analysis", f"{fleet}/profitability/driver-lane",
+        f"{fleet}/cost-centers", f"{fleet}/trips/{trip_id}/profitability",
+        f"{fleet}/billing/cost-centers", f"{fleet}/billing/trips/{trip_id}/profitability",
     )
     write_paths = (
-        f"{fleet}/trips/{trip_id}/profitability/finalize", f"{fleet}/billing/trips/{trip_id}/profitability",
+        f"{fleet}/trips/{trip_id}/profitability/finalize",
         f"{fleet}/billing/trips/{trip_id}/profitability/finalize",
-        f"{fleet}/billing/trips/{trip_id}/profitability/calculate", f"{fleet}/billing/cost-centers",
     )
 
     assert admin.patch(plan_url, {"product": "kriyoroute", "enabled": False}, format="json").status_code == 200
@@ -123,12 +123,9 @@ def test_profitability_endpoints_follow_kriyoroute_plan_and_company_settings(pro
     assert shared.status_code == 200 and "by_route" not in shared.data and "by_cost_category" in shared.data
 
     assert admin.patch(company_url, {"product": "kriyoroute", "enabled": True}, format="json").status_code == 200
-    for path in (f"{fleet}/profitability", f"{fleet}/cost-centers", f"{fleet}/billing/cost-centers"):
-        assert workspace.get(path).status_code == 200, path
-    response = workspace.get(f"{fleet}/trips/{trip_id}/profitability")
-    assert response.status_code == 200, response.data
-    # The billing route exposes the same authorized read projection.
-    assert workspace.get(f"{fleet}/billing/trips/{trip_id}/profitability").status_code == 200
+    for path in read_paths:
+        response = workspace.get(path)
+        assert response.status_code == 200, (path, response.data)
 
     assert admin.patch(company_url, {"product": "kriyoroute", "enabled": None}, format="json").status_code == 200
     assert workspace.get(f"{fleet}/profitability").status_code == 403

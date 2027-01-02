@@ -462,6 +462,7 @@ class Command(BaseCommand):
             TripRevenueLine.objects.get_or_create(
                 tenant=tenant,
                 trip=trip,
+                category=TripRevenueLine.Category.FREIGHT,
                 description='Agreed freight charge',
                 defaults={
                     'amount': rate,

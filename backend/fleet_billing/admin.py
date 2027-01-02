@@ -11,10 +11,8 @@ from .models import (
     TransportInvoice,
     TransportOrder,
     TripBillableService,
-    TripCostCenter,
     TripDeliveryProof,
     TripExpenseLine,
-    TripProfitabilitySummary,
     TripRevenueLine,
 )
 
@@ -64,30 +62,6 @@ class TripExpenseLineAdmin(admin.ModelAdmin):
     list_filter = ['category', 'status', 'tenant']
     search_fields = ['trip__trip_number', 'description', 'payment_reference']
     raw_id_fields = ['tenant', 'trip', 'receipt', 'created_by']
-
-
-@admin.register(TripProfitabilitySummary)
-class TripProfitabilitySummaryAdmin(admin.ModelAdmin):
-    list_display = ['trip', 'total_revenue', 'total_expense', 'gross_margin', 'margin_percentage', 'is_finalized']
-    list_filter = ['period', 'is_finalized', 'tenant']
-    search_fields = ['trip__trip_number']
-    raw_id_fields = ['tenant', 'trip', 'vehicle', 'driver', 'customer', 'finalized_by']
-
-
-@admin.register(TripCostCenter)
-class TripCostCenterAdmin(admin.ModelAdmin):
-    list_display = [
-        'cost_center_type',
-        'cost_center_name',
-        'period_start',
-        'period_end',
-        'trip_count',
-        'total_revenue',
-        'margin_percentage',
-    ]
-    list_filter = ['cost_center_type', 'tenant']
-    search_fields = ['cost_center_name', 'cost_center_code']
-    raw_id_fields = ['tenant']
 
 
 @admin.register(CustomerBillingContract)

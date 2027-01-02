@@ -34,7 +34,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.http import FileResponse, HttpResponse
 from django.db.models import Exists, OuterRef, Subquery, DecimalField, Value, Q
-from django.db.models.functions import Abs, Coalesce
+from django.db.models.functions import Coalesce
 from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.pagination import PageNumberPagination
@@ -2111,6 +2111,7 @@ class FreightImportRowAction(APIView):
                 revenue = TripRevenueLine.objects.create(
                     tenant=request.tenant,
                     trip=row.trip,
+                    category=TripRevenueLine.Category.FREIGHT,
                     description=row.description,
                     amount=amount,
                     is_estimated=False,
@@ -2277,6 +2278,14 @@ class ReturnLoadSuggestions(APIView):
         except (ValueError, TypeError, ArithmeticError):
             low_margin_pct = Decimal('5')
 
+        # Predictive margin threshold for go/no-go dispatch recommendation
+        try:
+            margin_threshold = Decimal(str(request.query_params.get('margin_threshold', str(low_margin_pct))))
+        except (ValueError, TypeError, ArithmeticError):
+            margin_threshold = low_margin_pct
+        exclude_low_margin = request.query_params.get('exclude_low_margin', 'false').lower() == 'true'
+        sort_by_margin = request.query_params.get('sort_by_margin', 'false').lower() == 'true'
+
         suggestions = []
         for trip in completed:
             last_stop = trip.destination or (trip.transport_order.destination if trip.transport_order_id else '')
@@ -2370,6 +2379,30 @@ class ReturnLoadSuggestions(APIView):
                         warnings.append(
                             f'Estimated margin is {margin_pct}% below the workspace alert threshold of {low_margin_pct}%.'
                         )
+
+                    # Predictive dispatch recommendation based on margin threshold
+                    if margin_pct is None:
+                        dispatch_recommendation = 'REVIEW'
+                        dispatch_reason = 'Insufficient historical data to estimate margin.'
+                    elif margin_pct <= 0:
+                        dispatch_recommendation = 'NO_GO'
+                        dispatch_reason = f'Estimated margin is {margin_pct}% (at or below zero).'
+                    elif margin_pct >= margin_threshold:
+                        dispatch_recommendation = 'GO'
+                        dispatch_reason = f'Estimated margin is {margin_pct}%, at or above threshold of {margin_threshold}%.'
+                    else:
+                        dispatch_recommendation = 'REVIEW'
+                        dispatch_reason = (
+                            f'Estimated margin is {margin_pct}%, below desired threshold of {margin_threshold}%.'
+                        )
+                    profitability['dispatch_recommendation'] = dispatch_recommendation
+                    profitability['dispatch_reason'] = dispatch_reason
+                    if dispatch_recommendation != 'GO':
+                        warnings.append(dispatch_reason)
+
+                    # Exclude low-margin suggestions when requested
+                    if exclude_low_margin and dispatch_recommendation == 'NO_GO':
+                        continue
                 elif order.agreed_amount is None:
                     warnings.append('No agreed freight rate is recorded, so profitability cannot be estimated.')
                 suggestions.append(
@@ -2413,15 +2446,29 @@ class ReturnLoadSuggestions(APIView):
                         'dispatch_url': '/fleet/dispatch',
                     }
                 )
-        suggestions.sort(
-            key=lambda item: (
-                -item['location_match_score'],
-                item['availability_gap_minutes'] is None,
-                item['availability_gap_minutes'] if item['availability_gap_minutes'] is not None else 10**12,
-                len(item['warnings']),
-                -(Decimal(item['order']['agreed_amount']) if item['order']['agreed_amount'] else Decimal('0')),
+        if sort_by_margin:
+            suggestions.sort(
+                key=lambda item: (
+                    -(Decimal(item['profitability']['estimated_margin_percent']) if item['profitability']['estimated_margin_percent'] is not None else Decimal('-999')),
+                    -item['location_match_score'],
+                )
             )
-        )
+        else:
+            suggestions.sort(
+                key=lambda item: (
+                    -item['location_match_score'],
+                    item['availability_gap_minutes'] is None,
+                    item['availability_gap_minutes'] if item['availability_gap_minutes'] is not None else 10**12,
+                    len(item['warnings']),
+                    -(Decimal(item['order']['agreed_amount']) if item['order']['agreed_amount'] else Decimal('0')),
+                )
+            )
+
+        # Build dispatch recommendation summary
+        recommendation_summary = {'GO': 0, 'NO_GO': 0, 'REVIEW': 0}
+        for item in suggestions:
+            rec = item['profitability']['dispatch_recommendation']
+            recommendation_summary[rec] = recommendation_summary.get(rec, 0) + 1
         trip_ids = [item['source_trip']['id'] for item in suggestions]
         order_ids = [item['order']['id'] for item in suggestions]
         offers = (
@@ -2448,6 +2495,8 @@ class ReturnLoadSuggestions(APIView):
             {
                 'count': len(suggestions),
                 'suggestions': suggestions[:500],
+                'margin_threshold': str(margin_threshold),
+                'recommendation_summary': recommendation_summary,
                 'matching_method': 'normalized exact delivery-to-pickup location, active trip availability, configured capacity, pickup gap, and historical lane travel time',
                 'automatically_assigned': False,
                 'limitations': [
@@ -3057,9 +3106,10 @@ class FleetTripReport(APIView):
         include_route = request_product_enabled(request, KriyoProduct.ROUTE)
         include_budget = request_product_enabled(request, KriyoProduct.BUDGET)
         tenant = request.tenant
-        income = TripRevenueLine.objects.filter(trip_id=OuterRef("pk"), tenant=tenant, status="APPROVED", is_estimated=False).order_by().values("trip_id").annotate(total=Sum("amount")).values("total")[:1]
-        signed_cost = Case(When(is_refund=True, then=-Abs("amount")), default=F("amount"))
-        costs = TripExpenseLine.objects.filter(trip_id=OuterRef("pk"), tenant=tenant, status="APPROVED", is_estimated=False).order_by().values("trip_id").annotate(total=Sum(signed_cost)).values("total")[:1]
+        from .route_profitability import APPROVED_ACTUAL_LINE, SIGNED_TRIP_COST, route_endpoints, route_key
+
+        income = TripRevenueLine.objects.filter(trip_id=OuterRef("pk"), tenant=tenant, **APPROVED_ACTUAL_LINE).order_by().values("trip_id").annotate(total=Sum("amount")).values("total")[:1]
+        costs = TripExpenseLine.objects.filter(trip_id=OuterRef("pk"), tenant=tenant, **APPROVED_ACTUAL_LINE).order_by().values("trip_id").annotate(total=Sum(SIGNED_TRIP_COST)).values("total")[:1]
         rows = scope_to_selected_branch(
             FleetTrip.objects.filter(tenant=tenant, status=FleetTrip.Status.APPROVED), request,
         ).select_related("vehicle", "driver", "transport_order")
@@ -3089,16 +3139,14 @@ class FleetTripReport(APIView):
             total_costs += expense
             trip_count += 1
             month = (trip.starts_at.date() if trip.starts_at else trip.created_at.date()).strftime("%Y-%m")
-            order = trip.transport_order
-            origin = " ".join(trip.origin.split()) or (" ".join(order.origin.split()) if order else "")
-            destination = " ".join(trip.destination.split()) or (" ".join(order.destination.split()) if order else "")
-            route = (origin.casefold(), destination.casefold()) if origin and destination else ("", "")
+            origin, destination = route_endpoints(trip)
+            route = route_key(origin, destination)
             route_label = f"{origin} → {destination}" if origin and destination else "Unassigned route"
             group_values = (
                 (by_driver, str(trip.driver_id), trip.driver.name),
                 (by_vehicle, str(trip.vehicle_id), trip.vehicle.registration_number),
                 (by_month, month, month),
-                (by_route, json.dumps(route, ensure_ascii=False), route_label),
+                (by_route, route, route_label),
             )
             for groups, key, label in group_values:
                 row = groups.setdefault(
@@ -3114,7 +3162,7 @@ class FleetTripReport(APIView):
             status=TripExpenseLine.ReviewStatus.APPROVED,
             is_estimated=False,
         ).values("category").annotate(
-            actual=Sum(signed_cost),
+            actual=Sum(SIGNED_TRIP_COST),
             budgeted=Sum("budgeted_amount"),
             over_budget=Sum(Case(
                 When(is_refund=False, budgeted_amount__isnull=False, amount__gt=F("budgeted_amount"), then=F("amount") - F("budgeted_amount")),
@@ -4314,6 +4362,10 @@ class TripAction(APIView):
         if action in ("start", "load"):
             trip.eta_refresh_requested_at = timezone.now()
         trip.save()
+        if action == 'approve':
+            from .profitability import refresh_trip_profitability
+
+            refresh_trip_profitability(trip)
         if proof_data:
             proof = TripDeliveryProof.objects.create(trip=trip, **proof_data)
             audit(request, 'FLEET_EPOD_CAPTURED', proof, {'trip_id': str(trip.pk), 'photos': proof.photo_count})

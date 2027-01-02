@@ -689,6 +689,7 @@ class DockDetentionAction(APIView):
             row.detention_revenue = TripRevenueLine.objects.create(
                 tenant=request.tenant,
                 trip=trip,
+                category=TripRevenueLine.Category.DETENTION,
                 description=f'Detention at {row.dock.name}'[:160],
                 amount=amount,
                 is_estimated=False,

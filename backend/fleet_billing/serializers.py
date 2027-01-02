@@ -12,10 +12,10 @@ from .models import (
     TransportInvoice,
     TransportOrder,
     TripBillableService,
-    TripCostCenter,
     TripDeliveryProof,
     TripExpenseLine,
     TripProfitabilitySummary,
+    TripCostCenter,
     TripRevenueLine,
 )
 
@@ -223,7 +223,7 @@ class TripRevenueLineSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = TripRevenueLine
-        fields = ['id', 'trip_id', 'description', 'amount', 'is_estimated', 'status', 'created_at']
+        fields = ['id', 'trip_id', 'category', 'description', 'amount', 'is_estimated', 'status', 'created_at']
         read_only_fields = ['id', 'created_at']
 
 
@@ -264,7 +264,7 @@ class TripProfitabilitySummarySerializer(serializers.ModelSerializer):
     trip_id = serializers.UUIDField(write_only=True)
     vehicle_id = serializers.UUIDField(write_only=True)
     driver_id = serializers.UUIDField(write_only=True)
-    customer_id = serializers.UUIDField(write_only=True)
+    customer_id = serializers.UUIDField(write_only=True, allow_null=True, required=False)
 
     class Meta:
         model = TripProfitabilitySummary
@@ -308,7 +308,7 @@ class TripProfitabilitySummarySerializer(serializers.ModelSerializer):
             'created_at',
             'updated_at',
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'is_finalized', 'finalized_at', 'finalized_by', 'created_at', 'updated_at']
 
 
 class TripCostCenterSerializer(serializers.ModelSerializer):

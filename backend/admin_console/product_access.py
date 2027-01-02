@@ -61,7 +61,7 @@ PRODUCT_API_RULES = (
     (r"/fleet/ar/(?:billing-readiness|trips/[^/]+/services)", {KriyoProduct.BILL, KriyoProduct.COLLECT}, {KriyoProduct.BILL, KriyoProduct.COLLECT}),
     (r"/(?:invoices|purchase-orders|grns|matching/run|reconciliation)(?:/.*)?", {KriyoProduct.VERIFY}, {KriyoProduct.VERIFY}),
     (r"/fleet/trips/report", {KriyoProduct.ROUTE, KriyoProduct.BUDGET}, {KriyoProduct.ROUTE, KriyoProduct.BUDGET}),
-    (r"/fleet/(?:profitability(?:/aggregate)?|(?:billing/)?cost-centers|(?:billing/)?trips/[^/]+/profitability(?:/[^/]+)?)",
+    (r"/fleet/(?:profitability(?:/(?:aggregate|concentration|toll-analysis|driver-lane))?|(?:billing/)?cost-centers|(?:billing/)?trips/[^/]+/profitability(?:/[^/]+)?)",
      {KriyoProduct.ROUTE}, {KriyoProduct.ROUTE}),
     (r"/fleet/fuel/budgets(?:/.*)?", {KriyoProduct.BUDGET}, {KriyoProduct.BUDGET}),
     (r"/fleet/fuel", set(), {KriyoProduct.BUDGET}),

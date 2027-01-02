@@ -1,5 +1,7 @@
 from django.urls import path
 
+from fleet.profitability import LegacyTripCostCenters, LegacyTripProfitability, LegacyTripProfitabilityAction
+
 from .views import (
     BillingAnalyticsView,
     CustomerBillingContractView,
@@ -16,11 +18,8 @@ from .views import (
     TransportOrderCollection,
     TransportOrderDetail,
     TripBillableServiceView,
-    TripCostCenterView,
     TripDeliveryProofView,
     TripExpenseLineView,
-    TripProfitabilityActionView,
-    TripProfitabilityView,
     TripRevenueLineView,
 )
 
@@ -37,14 +36,9 @@ urlpatterns = [
     # Trip Revenue & Expense Lines
     path('trips/<uuid:trip_id>/revenue-lines', TripRevenueLineView.as_view(), name='trip-revenue-lines'),
     path('trips/<uuid:trip_id>/expense-lines', TripExpenseLineView.as_view(), name='trip-expense-lines'),
-    # Trip Profitability
-    path('trips/<uuid:trip_id>/profitability', TripProfitabilityView.as_view(), name='trip-profitability'),
-    path(
-        'trips/<uuid:trip_id>/profitability/<str:action>',
-        TripProfitabilityActionView.as_view(),
-        name='trip-profitability-action',
-    ),
-    path('cost-centers', TripCostCenterView.as_view(), name='cost-centers'),
+    path('trips/<uuid:trip_id>/profitability', LegacyTripProfitability.as_view(), name='trip-profitability'),
+    path('trips/<uuid:trip_id>/profitability/<str:action>', LegacyTripProfitabilityAction.as_view(), name='trip-profitability-action'),
+    path('cost-centers', LegacyTripCostCenters.as_view(), name='cost-centers'),
     # Customer Billing Contracts
     path('billing-contracts', CustomerBillingContractView.as_view(), name='billing-contracts'),
     path('service-rates', CustomerServiceRateView.as_view(), name='service-rates'),

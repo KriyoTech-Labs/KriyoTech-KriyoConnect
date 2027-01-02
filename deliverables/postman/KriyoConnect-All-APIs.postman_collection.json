@@ -21704,6 +21704,60 @@
           "response": []
         },
         {
+          "name": "GET /api/v1/fleet/profitability/concentration",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/fleet/profitability/concentration",
+              "query": []
+            },
+            "description": "GET /api/v1/fleet/profitability/concentration — Analyze revenue and margin concentration by customer and route."
+          },
+          "response": []
+        },
+        {
+          "name": "GET /api/v1/fleet/profitability/driver-lane",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/fleet/profitability/driver-lane",
+              "query": []
+            },
+            "description": "GET /api/v1/fleet/profitability/driver-lane — Compare approved profitability per kilometre by driver and route."
+          },
+          "response": []
+        },
+        {
+          "name": "GET /api/v1/fleet/profitability/toll-analysis",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/fleet/profitability/toll-analysis",
+              "query": []
+            },
+            "description": "GET /api/v1/fleet/profitability/toll-analysis — Reconcile approved toll expenses against transactions and summarize live lane costs."
+          },
+          "response": []
+        },
+        {
           "name": "GET /api/v1/fleet/public/pod/{token}",
           "request": {
             "method": "GET",
@@ -30544,6 +30598,60 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/v1/fleet/profitability/aggregate",
+              "query": []
+            },
+            "description": "Route discovered from Django URL configuration. OpenAPI did not provide an operation schema; fill required fields from the endpoint implementation."
+          },
+          "response": []
+        },
+        {
+          "name": "OPTIONS /api/v1/fleet/profitability/concentration",
+          "request": {
+            "method": "OPTIONS",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/fleet/profitability/concentration",
+              "query": []
+            },
+            "description": "Route discovered from Django URL configuration. OpenAPI did not provide an operation schema; fill required fields from the endpoint implementation."
+          },
+          "response": []
+        },
+        {
+          "name": "OPTIONS /api/v1/fleet/profitability/driver-lane",
+          "request": {
+            "method": "OPTIONS",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/fleet/profitability/driver-lane",
+              "query": []
+            },
+            "description": "Route discovered from Django URL configuration. OpenAPI did not provide an operation schema; fill required fields from the endpoint implementation."
+          },
+          "response": []
+        },
+        {
+          "name": "OPTIONS /api/v1/fleet/profitability/toll-analysis",
+          "request": {
+            "method": "OPTIONS",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/fleet/profitability/toll-analysis",
               "query": []
             },
             "description": "Route discovered from Django URL configuration. OpenAPI did not provide an operation schema; fill required fields from the endpoint implementation."

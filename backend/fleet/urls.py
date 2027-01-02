@@ -284,9 +284,12 @@ from .predictive_maintenance import (
 from .profitability import (
     TripCostCenterList,
     TripProfitabilityAggregate,
+    TripProfitabilityConcentration,
     TripProfitabilityDetail,
+    TripProfitabilityDriverLaneView,
     TripProfitabilityFinalize,
     TripProfitabilityList,
+    TripProfitabilityTollAnalysis,
 )
 from .routing import RouteEtaHistory, RouteIntegration
 from .self_service_billing import CustomerBillingPortal, CustomerDisputeView, CustomerStatementView, PublicBillingPortal
@@ -624,6 +627,9 @@ urlpatterns = [
     # Trip Profitability & Cost Center
     path('profitability', TripProfitabilityList.as_view()),
     path('profitability/aggregate', TripProfitabilityAggregate.as_view()),
+    path('profitability/concentration', TripProfitabilityConcentration.as_view()),
+    path('profitability/toll-analysis', TripProfitabilityTollAnalysis.as_view()),
+    path('profitability/driver-lane', TripProfitabilityDriverLaneView.as_view()),
     path('cost-centers', TripCostCenterList.as_view()),
     # Detention & Demurrage Automation
     path('detention/rules', DetentionRuleListCreate.as_view()),

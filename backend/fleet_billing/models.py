@@ -323,9 +323,15 @@ class TripRevenueLine(models.Model):
         SUBMITTED = 'SUBMITTED', 'Submitted'
         APPROVED = 'APPROVED', 'Approved'
 
+    class Category(models.TextChoices):
+        FREIGHT = 'FREIGHT', 'Freight'
+        DETENTION = 'DETENTION', 'Detention'
+        ADDITIONAL_SERVICE = 'ADDITIONAL_SERVICE', 'Additional Service'
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='fleet_trip_revenue')
     trip = models.ForeignKey('fleet_trips.FleetTrip', on_delete=models.CASCADE, related_name='revenue_lines')
+    category = models.CharField(max_length=24, choices=Category.choices, default=Category.ADDITIONAL_SERVICE)
     description = models.CharField(max_length=160)
     amount = models.DecimalField(max_digits=18, decimal_places=2)
     is_estimated = models.BooleanField(default=False)
@@ -455,6 +461,26 @@ class TripProfitabilitySummary(models.Model):
     expense_per_km = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     margin_per_km = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     fuel_efficiency_kmpl = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    fuel_litres_total = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    fuel_cost_per_km = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    fuel_price_per_litre = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    fuel_efficiency_vs_expected_pct = models.DecimalField(
+        max_digits=7, decimal_places=2, null=True, blank=True
+    )
+
+    # Load efficiency metrics
+    actual_load_quantity = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    load_unit = models.CharField(max_length=32, blank=True)
+    capacity_utilization_pct = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    revenue_per_ton_km = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+
+    # Toll metrics
+    toll_transactions_count = models.PositiveIntegerField(default=0)
+    toll_per_km = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    toll_vs_expense_line_diff = models.DecimalField(
+        max_digits=14, decimal_places=2, null=True, blank=True,
+        help_text='Difference between FleetTollTransaction total and TripExpenseLine TOLL category amount',
+    )
 
     # Cost center dimensions
     vehicle = models.ForeignKey(
@@ -464,13 +490,14 @@ class TripProfitabilitySummary(models.Model):
         'fleet_drivers.FleetDriver', on_delete=models.PROTECT, related_name='profitability_summaries'
     )
     customer = models.ForeignKey(
-        'fleet.FleetCustomer', on_delete=models.PROTECT, related_name='profitability_summaries'
+        'fleet.FleetCustomer', on_delete=models.PROTECT, null=True, blank=True, related_name='profitability_summaries'
     )
     origin = models.CharField(max_length=180, blank=True)
     destination = models.CharField(max_length=180, blank=True)
     lane_key = models.CharField(max_length=360, blank=True)
 
     is_finalized = models.BooleanField(default=False)
+    ledger_calculated_at = models.DateTimeField(null=True, blank=True)
     finalized_at = models.DateTimeField(null=True, blank=True)
     finalized_by = models.ForeignKey(
         User, null=True, blank=True, on_delete=models.SET_NULL, related_name='finalized_profitability'
@@ -478,6 +505,18 @@ class TripProfitabilitySummary(models.Model):
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    def calculate_margin(self):
+        cents = Decimal('0.01')
+        self.gross_margin = self.total_revenue - self.total_expense
+        self.margin_percentage = (
+            (self.gross_margin * 100 / self.total_revenue).quantize(cents)
+            if self.total_revenue > 0 else Decimal('0.00')
+        )
+        distance_km = Decimal(self.trip.route_distance_m or 0) / 1000
+        self.revenue_per_km = (self.total_revenue / distance_km).quantize(cents) if distance_km else None
+        self.expense_per_km = (self.total_expense / distance_km).quantize(cents) if distance_km else None
+        self.margin_per_km = (self.gross_margin / distance_km).quantize(cents) if distance_km else None
 
     class Meta:
         db_table = 'fleet_tripprofitabilitysummary'
@@ -542,6 +581,64 @@ class TripCostCenter(models.Model):
         indexes = [
             models.Index(fields=['tenant', 'cost_center_type', 'period_start', 'period_end']),
             models.Index(fields=['tenant', 'cost_center_type', 'cost_center_id']),
+        ]
+
+
+# =============================================================================
+# LANE TOLL SUMMARY
+# =============================================================================
+
+
+class LaneTollSummary(models.Model):
+    """Aggregated toll cost data per lane (route) for toll optimization analysis."""
+
+    id = models.UUIDField(primary_key=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='lane_toll_summaries')
+    lane_key = models.CharField(max_length=360, help_text='Normalized origin|destination lane key')
+    origin = models.CharField(max_length=180)
+    destination = models.CharField(max_length=180)
+
+    period_start = models.DateField()
+    period_end = models.DateField()
+
+    trip_count = models.PositiveIntegerField(default=0)
+    trips_with_tolls = models.PositiveIntegerField(default=0)
+    total_toll_amount = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal('0.00'))
+    total_distance_km = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    avg_toll_per_trip = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    toll_per_km = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+
+    # Toll plaza breakdown: [{plaza_name: "amount", ...}, ...]
+    toll_plaza_breakdown = models.JSONField(default=dict, blank=True)
+
+    # Trips with distance but no toll recorded (potential toll leakage)
+    trips_without_tolls = models.PositiveIntegerField(default=0)
+    estimated_missing_toll_amount = models.DecimalField(
+        max_digits=18, decimal_places=2, default=Decimal('0.00'),
+        help_text='Estimated toll amount missing based on lane average toll per km',
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'fleet_lanetollsummary'
+        app_label = 'fleet_billing'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant', 'lane_key', 'period_start', 'period_end'],
+                name='uniq_lane_toll_summary',
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=['tenant', 'lane_key', 'period_start', 'period_end'],
+                name='lane_toll_lane_period_idx',
+            ),
+            models.Index(
+                fields=['tenant', 'toll_per_km'],
+                name='lane_toll_toll_per_km_idx',
+            ),
         ]
 
 

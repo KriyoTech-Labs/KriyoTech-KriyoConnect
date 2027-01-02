@@ -25,10 +25,8 @@ from .models import (
     TransportInvoice,
     TransportOrder,
     TripBillableService,
-    TripCostCenter,
     TripDeliveryProof,
     TripExpenseLine,
-    TripProfitabilitySummary,
     TripRevenueLine,
 )
 from .serializers import (
@@ -41,10 +39,8 @@ from .serializers import (
     TransportInvoiceSerializer,
     TransportOrderSerializer,
     TripBillableServiceSerializer,
-    TripCostCenterSerializer,
     TripDeliveryProofSerializer,
     TripExpenseLineSerializer,
-    TripProfitabilitySummarySerializer,
     TripRevenueLineSerializer,
 )
 
@@ -362,98 +358,6 @@ class TripExpenseLineView(APIView):
         serializer = TripExpenseLineSerializer(data=request.data, context={'tenant': request.tenant})
         serializer.is_valid(raise_exception=True)
         serializer.save(tenant=request.tenant, trip=trip, created_by=request.user)
-        return Response(serializer.data, status=201)
-
-
-# =============================================================================
-# TRIP PROFITABILITY
-# =============================================================================
-
-
-class TripProfitabilityView(APIView):
-    permission_classes = [HasTenantMembership]
-
-    def get(self, request, trip_id):
-        summary = get_object_or_404(
-            TripProfitabilitySummary.objects.select_related('vehicle', 'driver', 'customer'),
-            tenant=request.tenant,
-            trip_id=trip_id,
-        )
-        return Response(TripProfitabilitySummarySerializer(summary).data)
-
-    @transaction.atomic
-    def post(self, request, trip_id):
-        if request.membership.role not in EDIT_ROLES:
-            return Response({'error': 'Fleet edit permission required'}, status=403)
-
-        trip = get_object_or_404(FleetTrip, tenant=request.tenant, id=trip_id)
-        serializer = TripProfitabilitySummarySerializer(data=request.data, context={'tenant': request.tenant})
-        serializer.is_valid(raise_exception=True)
-        serializer.save(tenant=request.tenant, trip=trip)
-        return Response(serializer.data, status=201)
-
-
-class TripProfitabilityActionView(APIView):
-    permission_classes = [HasTenantMembership]
-
-    @transaction.atomic
-    def post(self, request, trip_id, action):
-        if request.membership.role not in EDIT_ROLES:
-            return Response({'error': 'Fleet edit permission required'}, status=403)
-
-        summary = get_object_or_404(
-            TripProfitabilitySummary.objects.select_for_update(), tenant=request.tenant, trip_id=trip_id
-        )
-
-        if action == 'finalize':
-            if summary.is_finalized:
-                return Response({'error': 'Already finalized'}, status=409)
-            summary.is_finalized = True
-            summary.finalized_at = timezone.now()
-            summary.finalized_by = request.user
-            summary.save(update_fields=['is_finalized', 'finalized_at', 'finalized_by', 'updated_at'])
-            summary.calculate_margin()
-
-        elif action == 'calculate':
-            summary.calculate_margin()
-            summary.save(
-                update_fields=[
-                    'gross_margin',
-                    'margin_percentage',
-                    'revenue_per_km',
-                    'expense_per_km',
-                    'margin_per_km',
-                    'fuel_efficiency_kmpl',
-                    'updated_at',
-                ]
-            )
-
-        else:
-            return Response({'error': 'Unknown action'}, status=404)
-
-        return Response(TripProfitabilitySummarySerializer(summary).data)
-
-
-class TripCostCenterView(APIView):
-    permission_classes = [HasTenantMembership]
-
-    def get(self, request):
-        centers = TripCostCenter.objects.filter(tenant=request.tenant).order_by('-period_start')
-
-        cost_center_type = request.query_params.get('cost_center_type')
-        if cost_center_type:
-            centers = centers.filter(cost_center_type=cost_center_type)
-
-        return Response(TripCostCenterSerializer(centers, many=True).data)
-
-    @transaction.atomic
-    def post(self, request):
-        if request.membership.role not in EDIT_ROLES:
-            return Response({'error': 'Fleet edit permission required'}, status=403)
-
-        serializer = TripCostCenterSerializer(data=request.data, context={'tenant': request.tenant})
-        serializer.is_valid(raise_exception=True)
-        serializer.save(tenant=request.tenant)
         return Response(serializer.data, status=201)
 
 

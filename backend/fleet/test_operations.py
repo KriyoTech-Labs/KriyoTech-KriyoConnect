@@ -21,7 +21,7 @@ from .tasks import notify_fleet_eta_risks, refresh_fleet_routes
 from .models import (FleetCustomer,FleetDriver,FleetVehicle,FleetTrip,TransportOrder,
     FleetExceptionCase,FleetDock,DockAppointment,ReturnLoadOffer,ShipmentAccessLink,ShipmentNotice,
     FleetTripLocation,FleetMaintenanceRecord,FleetStopEpisode,FleetRouteSnapshot,FleetRouteProviderAttempt,TripExpenseLine)
-from .models import FleetTripStop, TripRevenueLine
+from .models import FleetTollTransaction, FleetTripStop, TripCostCenter, TripProfitabilitySummary, TripRevenueLine
 
 
 @pytest.fixture
@@ -89,6 +89,114 @@ def test_trip_report_groups_approved_financials_by_directional_route(workspace):
     outbound = groups["hub a → hub b"]
     assert [outbound[key] for key in ("trips", "income", "costs", "margin")] == [2, "150.00", "35.00", "115.00"]
     assert response.data["trip_count"] == 4
+
+
+def test_profitability_calculates_approved_net_amounts_and_converts_load_units(workspace):
+    tenant, _, client, _, vehicle, _, order, trip = workspace
+    vehicle.capacity_unit = "TONNE"
+    vehicle.save(update_fields=["capacity_unit"])
+    order.load_quantity, order.load_unit = Decimal("2000"), "KG"
+    order.save(update_fields=["load_quantity", "load_unit"])
+    trip.status, trip.route_distance_m = FleetTrip.Status.APPROVED, 100500
+    trip.save(update_fields=["status", "route_distance_m"])
+    TripProfitabilitySummary.objects.create(
+        tenant=tenant, trip=trip, vehicle=vehicle, driver=trip.driver, customer=order.customer,
+        period_start=timezone.localdate(), period_end=timezone.localdate(), total_revenue=9999,
+    )
+    for amount, status, estimated in [(1000, "APPROVED", False), (900, "SUBMITTED", False), (800, "APPROVED", True)]:
+        TripRevenueLine.objects.create(
+            tenant=tenant, trip=trip, category="FREIGHT", amount=amount, status=status, is_estimated=estimated,
+        )
+    for amount, refund, estimated in [(200, False, False), (30, True, False), (100, False, True)]:
+        TripExpenseLine.objects.create(
+            tenant=tenant, trip=trip, category="FUEL", amount=amount, status="APPROVED",
+            is_refund=refund, is_estimated=estimated,
+        )
+
+    fleet = "/api/v1/fleet"
+    lane = client.get(f"{fleet}/profitability/driver-lane")
+    assert lane.status_code == 200, lane.data
+    row, = lane.data["driver_lane_profitability"]
+    assert row["lane_key"] == "hub a|hub b"
+    assert [row[field] for field in ("total_distance_km", "revenue_per_km", "cost_per_km", "margin_per_km")] == [
+        "100.5", "9.95", "1.69", "8.26",
+    ]
+    detail = client.get(f"{fleet}/trips/{trip.pk}/profitability")
+    assert detail.status_code == 200, detail.data
+    summary = detail.data["summary"]
+    assert [summary[field] for field in ("total_revenue", "total_expense", "gross_margin")] == [
+        "1000.00", "170.00", "830.00",
+    ]
+    assert summary["capacity_utilization_pct"] == "20.00"
+    assert summary["revenue_per_ton_km"] == "4.98"
+    aggregate = client.get(f"{fleet}/profitability/aggregate", {"group_by": "driver"})
+    assert aggregate.status_code == 200, aggregate.data
+    assert aggregate.data["aggregates"][0]["group_id"] == str(trip.driver_id)
+    concentration = client.get(f"{fleet}/profitability/concentration")
+    assert concentration.data["top_lanes"][0]["lane_key"] == "hub a|hub b"
+    assert client.get(f"{fleet}/profitability", {"page": "invalid"}).status_code == 400
+
+
+def test_profitability_finalization_preserves_both_trips_and_branch_scope(workspace):
+    tenant, user, client, _, vehicle, driver, _, first = workspace
+    first.status = FleetTrip.Status.APPROVED
+    first.save(update_fields=["status"])
+    other_branch = Branch.objects.create(tenant=tenant, name="Profitability secondary", code="profit-secondary")
+    second = FleetTrip.objects.create(
+        tenant=tenant, branch=other_branch, vehicle=vehicle, driver=driver,
+        trip_number="PROFIT-2", status=FleetTrip.Status.APPROVED,
+    )
+    for trip, amount in [(first, 200), (second, 400)]:
+        TripRevenueLine.objects.create(tenant=tenant, trip=trip, amount=amount, status="APPROVED")
+        detail = client.get(f"/api/v1/fleet/trips/{trip.pk}/profitability")
+        assert detail.status_code == 200, detail.data
+        TripExpenseLine.objects.create(tenant=tenant, trip=trip, amount=50, status="APPROVED", category="OTHER")
+        response = client.post(f"/api/v1/fleet/trips/{trip.pk}/profitability/finalize")
+        assert response.status_code == 200, response.data
+
+    center = TripCostCenter.objects.get(tenant=tenant, cost_center_type="VEHICLE", cost_center_id=vehicle.pk)
+    assert (center.trip_count, center.total_revenue, center.gross_margin) == (2, Decimal("600"), Decimal("500"))
+    branch_header = {"HTTP_X_BRANCH": str(first.branch_id)}
+    response = client.get("/api/v1/fleet/cost-centers", {"type": "VEHICLE"}, **branch_header)
+    row, = response.data["results"]
+    assert (row["trip_count"], row["gross_margin"]) == (1, "150.00")
+    assert client.get(f"/api/v1/fleet/trips/{second.pk}/profitability", **branch_header).status_code == 404
+    legacy = client.get(f"/api/v1/fleet/billing/trips/{first.pk}/profitability", **branch_header)
+    assert legacy.status_code == 200 and legacy.data["gross_margin"] == "150.00"
+    legacy_centers = client.get("/api/v1/fleet/billing/cost-centers", {"cost_center_type": "VEHICLE"}, **branch_header)
+    assert len(legacy_centers.data) == 1 and legacy_centers.data[0]["trip_count"] == 1
+    Membership.objects.filter(tenant=tenant, user=user).update(role=Membership.Role.DRIVER)
+    assert client.get("/api/v1/fleet/profitability").status_code == 403
+
+
+def test_profitability_toll_lanes_use_live_transactions_and_net_expenses(workspace):
+    tenant, _, client, _, vehicle, driver, _, trip = workspace
+    trip.route_distance_m = 50000
+    trip.save(update_fields=["route_distance_m"])
+    FleetTrip.objects.create(
+        tenant=tenant, branch=trip.branch, trip_number="TOLL-2", vehicle=vehicle, driver=driver,
+        origin="hub a", destination="hub b", route_distance_m=50000, status=FleetTrip.Status.APPROVED,
+    )
+    for key, amount, status in [("matched", 50, "MATCHED"), ("ignored", 100, "IGNORED")]:
+        FleetTollTransaction.objects.create(
+            tenant=tenant, trip=trip, vehicle=vehicle, toll_plaza="Hub Plaza", transaction_id=key,
+            transaction_time=timezone.now(), amount=amount, match_status=status,
+        )
+    for amount, refund in [(50, False), (10, True)]:
+        TripExpenseLine.objects.create(
+            tenant=tenant, trip=trip, category="TOLL", amount=amount, status="APPROVED",
+            is_refund=refund, incurred_at=timezone.localdate(),
+        )
+    response = client.get("/api/v1/fleet/profitability/toll-analysis", {
+        "date_from": timezone.localdate(), "date_to": timezone.localdate(),
+    }, HTTP_X_BRANCH=str(trip.branch_id))
+    assert response.status_code == 200, response.data
+    row, = response.data["all_lanes"]
+    assert [row[field] for field in ("trip_count", "trips_with_tolls", "total_toll_amount", "toll_per_km")] == [
+        2, 1, "50.00", "0.50",
+    ]
+    assert response.data["summary"]["reconciliation_diff"] == "10.00"
+    assert response.data["toll_leakage"]["estimated_missing_toll_amount"] == "50.00"
 
 
 def test_operating_kpis_count_approved_costs_merge_downtime_and_scope_branch(workspace):
