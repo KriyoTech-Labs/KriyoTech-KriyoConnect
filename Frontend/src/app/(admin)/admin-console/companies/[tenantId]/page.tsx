@@ -442,7 +442,7 @@ export default function CompanyDetailPage() {
             {data.company.owner_email || t("pending")}
           </UiText>
         </UiBox>
-        {staff?.capabilities?.includes("organizations.read") && (
+        {tenantId && staff?.capabilities?.includes("organizations.read") && (
           <Link
             href={`/admin-console/tools/organization?organization=${encodeURIComponent(tenantId)}`}
             className="text-sm font-semibold text-forest"

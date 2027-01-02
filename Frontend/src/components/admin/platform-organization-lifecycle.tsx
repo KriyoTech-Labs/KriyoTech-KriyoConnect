@@ -138,7 +138,9 @@ export function PlatformOrganizationLifecycle({
       "branding",
       "domain",
       "offboarding",
-      ...(can("users.read") ? [`administrators?page=${memberPage}`] : []),
+      ...(identity?.capabilities.includes("users.read")
+        ? [`administrators?page=${memberPage}`]
+        : []),
     ];
     Promise.all(
       endpoints.map((endpoint) =>

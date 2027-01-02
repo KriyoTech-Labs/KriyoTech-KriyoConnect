@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { WorkspaceAccessContext } from "@/components/workspace-access-context";
 import { UiAlert, UiButton, UiInput, UiSelect } from "@/components/product-ui";
@@ -81,7 +82,7 @@ export default function PatientFlowPage() {
   const writable = access?.workspace_writable !== false;
   if (!access) return <p>Loading workspace…</p>;
   if (!allowed) return <UiAlert role="alert">Patient flow is unavailable for your role.</UiAlert>;
-  return <main className="mx-auto max-w-7xl space-y-5 px-4 py-6"><header className="space-y-2"><h1 className="text-2xl font-semibold">Patient Flow & Queue Management</h1><p>Routine outpatient coordination · refreshed every five seconds. Emergency priority stays in the clinical triage workflow.</p><a href="/healthcare/frontdesk" className="underline">Reception and QR check-in</a></header>
+  return <main className="mx-auto max-w-7xl space-y-5 px-4 py-6"><header className="space-y-2"><h1 className="text-2xl font-semibold">Patient Flow & Queue Management</h1><p>Routine outpatient coordination · refreshed every five seconds. Emergency priority stays in the clinical triage workflow.</p><Link href="/healthcare/frontdesk" className="underline">Reception and QR check-in</Link></header>
     {error && <UiAlert role="alert">{error}</UiAlert>}{notice && <UiAlert role="status">{notice}</UiAlert>}
     {queues.error && <UiAlert role="alert">{String(queues.error)}</UiAlert>}
     <WorkspacePanel><WorkspacePanelBody className="space-y-3"><h2 className="text-lg font-semibold">Department queue</h2>

@@ -1,5 +1,6 @@
 "use client";
 import { FormEvent, useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import QRCode from "qrcode";
 import { API_URL } from "@/lib/api";
 import { loadRazorpay } from "@/lib/razorpay-checkout";
@@ -146,7 +147,7 @@ export default function PatientFrontDesk() {
           {row.status === "BOOKED" && <button className={`${button} ml-2`} disabled={busy} onClick={() => void run(async () => { const pass = await request<{ pass: string; expires_at: string }>("check-in", { appointment: row.id });
             setQr({ image: await QRCode.toDataURL(pass.pass), pass: pass.pass, expires: pass.expires_at }); })}>Show check-in QR for {row.reference}</button>}
         </article>)}
-        {qr && <figure className="space-y-2"><img src={qr.image} width={220} height={220} alt="One-time appointment check-in QR" /><figcaption>Show reception. Expires {new Date(qr.expires).toLocaleTimeString()}.</figcaption>
+        {qr && <figure className="space-y-2"><Image unoptimized src={qr.image} width={220} height={220} alt="One-time appointment check-in QR" /><figcaption>Show reception. Expires {new Date(qr.expires).toLocaleTimeString()}.</figcaption>
           <details><summary>Accessible check-in code</summary><code className="break-all">{qr.pass}</code></details></figure>}
         <h3 className="font-semibold">Book a published appointment</h3>
         <form className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => { const values = fields(event); void run(async () => { await request("portal", { ...values, starts_at: new Date(String(values.starts_at)).toISOString(), ends_at: new Date(String(values.ends_at)).toISOString(), action: "BOOK", patient: patient?.id }); await refresh(); setNotice("Your appointment is booked."); }); }}>

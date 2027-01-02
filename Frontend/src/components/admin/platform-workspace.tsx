@@ -411,7 +411,7 @@ export function PlatformWorkspace({
       )}
       {resource === "billing" && (
         <Alert severity="info">
-          Amounts are shown in minor units with each invoice's recorded
+          Amounts are shown in minor units with each invoice&apos;s recorded
           currency.
         </Alert>
       )}

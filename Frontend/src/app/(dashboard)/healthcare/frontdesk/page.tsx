@@ -37,7 +37,7 @@ export default function StaffFrontDesk() {
       <div className="flex gap-2"><UiButton type="button" disabled={page === 1} onClick={() => setPage((value) => value-1)}>Previous patients</UiButton><UiButton type="button" disabled={!patients.data?.next} onClick={() => setPage((value) => value+1)}>Next patients</UiButton></div>
       <form className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); const values = Object.fromEntries(new FormData(event.currentTarget)); void run(async () => { await healthcare("frontdesk-staff/access?branch=all", { method: "POST", body: JSON.stringify({ ...values, patient }) }); setNotice("Patient invitation sent. Existing patient sessions have been revoked."); }); }}>
         <Field label="Verified patient email"><UiInput name="email" type="email" required /></Field><Field label="Identity verification reference"><UiInput name="verification_reference" required maxLength={100} /></Field>
-        <label className="flex items-center gap-2"><input type="checkbox" name="identity_verified" value="true" required />I verified this patient's identity and email.</label>
+        <label className="flex items-center gap-2"><input type="checkbox" name="identity_verified" value="true" required />I verified this patient&apos;s identity and email.</label>
         <UiButton disabled={busy || !writable || !patient}>Send patient invitation</UiButton>
       </form><p>Password recovery uses a fresh identity check and invitation.</p>
       <UiButton type="button" disabled={busy || !writable || !patient} onClick={() => void run(async () => { await healthcare("frontdesk-staff/access?branch=all", { method: "POST", body: JSON.stringify({ action: "REVOKE", patient }) }); setNotice("Patient access and sessions revoked."); })}>Revoke patient access</UiButton>
@@ -54,7 +54,7 @@ export default function StaffFrontDesk() {
     </WorkspacePanelBody></WorkspacePanel>
     {["OWNER", "FINANCE"].includes(access.role || "") && <WorkspacePanel><WorkspacePanelBody className="space-y-3"><h2>Online payment reconciliation</h2>
       {access.role === "OWNER" && merchant.data && <form className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); const values = Object.fromEntries(new FormData(event.currentTarget)); void run(async () => { await healthcare("frontdesk-staff/payment-configuration?branch=all", { method: "POST", body: JSON.stringify(values) }); refresh((value) => value+1); setNotice("Patient payment merchant approval updated."); }); }}>
-        <p className="sm:col-span-2">Patient checkout is {merchant.data.enabled ? "enabled" : "disabled"}. Only approve a merchant authorized to receive this hospital's patient payments.</p>
+        <p className="sm:col-span-2">Patient checkout is {merchant.data.enabled ? "enabled" : "disabled"}. Only approve a merchant authorized to receive this hospital&apos;s patient payments.</p>
         <Field label="Patient checkout"><UiSelect name="enabled"><option value="false">Disable</option><option value="true">Enable approved merchant</option></UiSelect></Field>
         <Field label="Merchant public key ID"><UiInput name="key_id" defaultValue={merchant.data.key_id} /></Field>
         <Field label="Merchant approval reference"><UiInput name="reference" required maxLength={100} /></Field>

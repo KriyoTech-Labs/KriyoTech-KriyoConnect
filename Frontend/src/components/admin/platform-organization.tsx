@@ -60,7 +60,7 @@ export function PlatformOrganization({
     [reason, setReason] = useState(""),
     [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!organization || !allowed("organizations.read")) return;
+    if (!organization || !identity?.capabilities.includes("organizations.read")) return;
     const controller = new AbortController();
     setError("");
     apiFetch(`/platform/organizations/${encodeURIComponent(organization)}`, {

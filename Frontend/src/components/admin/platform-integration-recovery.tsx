@@ -171,7 +171,7 @@ export function PlatformIntegrationRecovery({
             {error && <Alert severity="error">{error}</Alert>}
             <Alert severity="warning">
               This repeats an inbound read under the original integration
-              owner's current permissions. Existing record identifiers protect
+              owner&apos;s current permissions. Existing record identifiers protect
               against duplicate imports. Outbound accounting writes cannot be
               retried here.
             </Alert>
